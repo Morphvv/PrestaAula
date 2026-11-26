@@ -10,8 +10,11 @@ import cl.duoc.prestaaula.model.Prestamo;
 @Repository
 public interface PrestamoRepository extends JpaRepository<Prestamo, Long> {
 
-    // Un prestamo sin fecha de devolucion significa que el equipo sigue afuera
     Optional<Prestamo> findFirstByEquipoIdAndDevolucionIsNull(Long equipoId);
 
     boolean existsByEquipoId(Long equipoId);
+
+    boolean existsByDocenteId(Long docenteId);
+
+    boolean existsByDocenteIdAndDevolucionIsNull(Long docenteId);
 }

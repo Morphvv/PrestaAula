@@ -32,7 +32,6 @@ public class Reserva {
     @Column(nullable = false, length = 50)
     private String curso;
 
-    // Formato yyyy-MM-dd, igual que en la app
     @Column(nullable = false, length = 10)
     private String fecha;
 

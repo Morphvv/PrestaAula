@@ -15,11 +15,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-// Clase base para no repetir codigo en todos los ViewModels
 abstract class BaseViewModel : ViewModel() {
     protected fun avisar(texto: String) = Avisos.emitir(texto)
 
-    // Ejecuta una accion del repositorio y muestra el mensaje de exito o el error en un Snackbar
     protected fun <T> ejecutar(exito: String?, accion: suspend () -> Result<T>, alTerminar: (T) -> Unit = {}) {
         viewModelScope.launch {
             accion()
@@ -31,13 +29,10 @@ abstract class BaseViewModel : ViewModel() {
         }
     }
 
-    // Convierte un Flow de Room en StateFlow para que Compose lo pueda observar.
-    // WhileSubscribed(5000) mantiene la consulta viva 5 segundos al girar la pantalla.
     protected fun <T> Flow<T>.estado(inicial: T): StateFlow<T> =
         stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), inicial)
 }
 
-// Fabrica de ViewModels: les pasa el repositorio y la sesion que viven en PrestaAulaApp
 object AppViewModelProvider {
     val Factory = viewModelFactory {
         initializer { LoginViewModel(app().repo, app().sesion) }
@@ -49,6 +44,8 @@ object AppViewModelProvider {
         initializer { EquipoDetalleViewModel(createSavedStateHandle(), app().repo, app().sesion) }
         initializer { EquipoFormViewModel(createSavedStateHandle(), app().repo) }
         initializer { ReportesViewModel(app().repo) }
+        initializer { DocentesViewModel(app().repo) }
+        initializer { StockViewModel(app().repo) }
     }
 }
 

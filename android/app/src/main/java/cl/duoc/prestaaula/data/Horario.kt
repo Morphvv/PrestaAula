@@ -12,7 +12,6 @@ import java.util.Locale
 
 data class Bloque(val numero: Int, val inicio: LocalTime, val fin: LocalTime)
 
-// Bloques de clase del colegio, si cambia la jornada solo hay que tocar esta lista
 object Horario {
     val bloques = listOf(
         Bloque(1, LocalTime.of(8, 0), LocalTime.of(8, 45)),
@@ -29,7 +28,6 @@ object Horario {
 
     fun bloque(numero: Int): Bloque = bloques.first { it.numero == numero }
 
-    // Devuelve el bloque que esta en curso o el siguiente, null si ya termino la jornada
     fun bloqueActual(ahora: LocalTime = Fechas.ahora()): Int? =
         bloques.firstOrNull { ahora < it.fin }?.numero
 
@@ -38,15 +36,12 @@ object Horario {
         else "Bloques $inicio–$fin (${bloque(inicio).inicio}–${bloque(fin).fin})"
 }
 
-// Utilidades para mostrar fechas en español de Chile
 object Fechas {
     private val locale = Locale.forLanguageTag("es-CL")
     private val fmtLarga = DateTimeFormatter.ofPattern("EEEE d 'de' MMMM", locale)
     private val fmtCorta = DateTimeFormatter.ofPattern("EEE dd/MM", locale)
     private val fmtFechaHora = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm", locale)
 
-    // La app toma la fecha y hora de este reloj, los tests lo reemplazan por uno fijo.
-    // Usa la hora de Chile aunque el celular o el emulador esten en otra zona horaria.
     val zonaColegio: ZoneId = ZoneId.of("America/Santiago")
     var reloj: Clock = Clock.system(zonaColegio)
 
@@ -67,7 +62,6 @@ object Fechas {
         fecha.atTime(hora).atZone(reloj.zone).toInstant().toEpochMilli()
 }
 
-// Un prestamo esta atrasado si pasaron 15 minutos desde que termino el ultimo bloque reservado
 fun PrestamoDetalle.estaAtrasado(ahora: LocalDateTime = LocalDateTime.now(Fechas.reloj)): Boolean {
     if (prestamo.devolucion != null) return false
     val fecha = fechaReserva ?: return false

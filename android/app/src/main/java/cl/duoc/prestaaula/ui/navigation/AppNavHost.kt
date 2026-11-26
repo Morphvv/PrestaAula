@@ -12,13 +12,14 @@ import cl.duoc.prestaaula.ui.screens.EquipoDetalleScreen
 import cl.duoc.prestaaula.ui.screens.EquipoFormScreen
 import cl.duoc.prestaaula.ui.screens.LoginScreen
 import cl.duoc.prestaaula.ui.screens.MainScreen
+import cl.duoc.prestaaula.ui.screens.StockScreen
 
-// Rutas de navegacion de la app, el id del equipo viaja como parametro en la ruta
 object Rutas {
     const val LOGIN = "login"
     const val MAIN = "main"
     const val EQUIPO = "equipo/{id}"
     const val EQUIPO_FORM = "equipo_form?id={id}"
+    const val STOCK = "stock"
     fun equipo(id: Long) = "equipo/$id"
     fun equipoForm(id: Long? = null) = if (id == null) "equipo_form" else "equipo_form?id=$id"
 }
@@ -29,7 +30,6 @@ fun AppNavHost() {
     val sesion = (LocalContext.current.applicationContext as PrestaAulaApp).sesion
 
     NavHost(navController = nav, startDestination = Rutas.LOGIN) {
-        // popUpTo saca el login de la pila, asi el boton atras no vuelve al login
         composable(Rutas.LOGIN) {
             LoginScreen(onIngresar = {
                 nav.navigate(Rutas.MAIN) { popUpTo(Rutas.LOGIN) { inclusive = true } }
@@ -43,8 +43,12 @@ fun AppNavHost() {
                     sesion.cerrar()
                 },
                 onAbrirEquipo = { nav.navigate(Rutas.equipo(it)) },
-                onNuevoEquipo = { nav.navigate(Rutas.equipoForm()) }
+                onNuevoEquipo = { nav.navigate(Rutas.equipoForm()) },
+                onAbrirStock = { nav.navigate(Rutas.STOCK) }
             )
+        }
+        composable(Rutas.STOCK) {
+            StockScreen(onVolver = { nav.popBackStack() })
         }
         composable(Rutas.EQUIPO, arguments = listOf(navArgument("id") { type = NavType.LongType })) {
             EquipoDetalleScreen(
@@ -52,7 +56,6 @@ fun AppNavHost() {
                 onEditar = { nav.navigate(Rutas.equipoForm(it)) }
             )
         }
-        // Si no viene id se usa -1, que el formulario entiende como equipo nuevo
         composable(
             Rutas.EQUIPO_FORM,
             arguments = listOf(navArgument("id") { type = NavType.LongType; defaultValue = -1L })

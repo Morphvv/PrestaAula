@@ -1,6 +1,5 @@
 @echo off
 setlocal
-rem Corre las pruebas de la app. No necesitan el backend ni un emulador.
 cd /d "%~dp0"
 
 call buscar-java.bat || (pause & exit /b 1)

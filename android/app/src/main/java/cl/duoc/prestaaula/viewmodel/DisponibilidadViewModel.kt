@@ -16,7 +16,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 
-// Una fila de la lista: el equipo y si esta libre en el horario elegido
 data class FilaDisponibilidad(
     val equipo: Equipo,
     val disponible: Boolean,
@@ -32,7 +31,6 @@ class DisponibilidadViewModel(
 
     val usuario = sesion.usuario
 
-    // Filtros que elige el usuario en pantalla
     private val _fecha = MutableStateFlow(Fechas.hoy())
     val fecha: StateFlow<LocalDate> = _fecha.asStateFlow()
 
@@ -48,7 +46,6 @@ class DisponibilidadViewModel(
         .map { lista -> lista.filter { it.estado != EstadoEquipo.DE_BAJA }.map { it.tipo }.distinct().sorted() }
         .estado(emptyList())
 
-    // Cada vez que cambia la fecha, los bloques, el tipo o las reservas, la lista se recalcula sola
     val filas: StateFlow<List<FilaDisponibilidad>> = combine(
         equipos,
         _fecha.flatMapLatest { repo.observarReservasActivas(it) },
@@ -63,7 +60,6 @@ class DisponibilidadViewModel(
         if (nueva == Fechas.hoy()) _bloques.value = bloqueInicial()
     }
 
-    // El primer toque elige un bloque y el segundo toque en otro bloque arma el rango
     fun tocarBloque(n: Int) {
         val r = _bloques.value
         _bloques.value = if (r.first == r.last && n != r.first) minOf(n, r.first)..maxOf(n, r.first) else n..n
@@ -90,7 +86,6 @@ class DisponibilidadViewModel(
         return b..b
     }
 
-    // Decide para cada equipo si esta libre, reservado por otro, reservado por mi o fuera de servicio
     private fun calcular(
         lista: List<Equipo>, reservas: List<ReservaDetalle>, fecha: LocalDate, rango: IntRange, tipo: String?
     ): List<FilaDisponibilidad> {
@@ -113,7 +108,6 @@ class DisponibilidadViewModel(
                     else -> FilaDisponibilidad(e, true, "Disponible")
                 }
             }
-            // Los disponibles van primero
             .sortedWith(
                 compareByDescending<FilaDisponibilidad> { it.disponible }
                     .thenBy { it.equipo.tipo }

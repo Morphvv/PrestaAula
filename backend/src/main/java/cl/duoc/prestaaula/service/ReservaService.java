@@ -41,12 +41,10 @@ public class ReservaService {
 
     @Transactional
     public List<Reserva> listarReservas() {
-        // Las reservas de dias pasados que nunca se retiraron quedan como no retiradas
         reservaRepository.marcarNoRetiradas(LocalDate.now(reloj).toString());
         return reservaRepository.findAll();
     }
 
-    // Regla principal del caso: reservar sin choques de horario
     @Transactional
     public Reserva reservar(ReservaRequest datos) {
         String curso = datos.getCurso() == null ? "" : datos.getCurso().trim();

@@ -25,13 +25,16 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 
+import cl.duoc.prestaaula.dto.StockRequest;
 import cl.duoc.prestaaula.exception.ApiException;
 import cl.duoc.prestaaula.model.Equipo;
 import cl.duoc.prestaaula.model.EstadoEquipo;
 import cl.duoc.prestaaula.model.Prestamo;
+import cl.duoc.prestaaula.model.TipoEquipo;
 import cl.duoc.prestaaula.repository.EquipoRepository;
 import cl.duoc.prestaaula.repository.PrestamoRepository;
 import cl.duoc.prestaaula.repository.ReservaRepository;
+import cl.duoc.prestaaula.repository.TipoEquipoRepository;
 
 @ExtendWith(MockitoExtension.class)
 class EquipoServiceTest {
@@ -44,6 +47,9 @@ class EquipoServiceTest {
 
     @Mock
     private ReservaRepository reservaRepository;
+
+    @Mock
+    private TipoEquipoRepository tipoEquipoRepository;
 
     @InjectMocks
     private EquipoService equipoService;
@@ -241,5 +247,56 @@ class EquipoServiceTest {
 
         assertEquals("El equipo tiene reservas o préstamos registrados. Dalo de baja en vez de eliminarlo.", ex.getMessage());
         verify(equipoRepository, never()).deleteById(any());
+    }
+
+    @Test
+    void agregarStockContinuaLaNumeracion() {
+        Equipo nb08 = new Equipo(8L, "NB-08", "Notebook", "Lenovo", "", EstadoEquipo.DISPONIBLE, "");
+        when(tipoEquipoRepository.findByNombreIgnoreCase("Notebook")).thenReturn(Optional.of(new TipoEquipo(1L, "Notebook", "NB")));
+        when(equipoRepository.findByCodigoInternoStartingWith("NB-")).thenReturn(List.of(equipo, nb08));
+        when(equipoRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        List<Equipo> nuevos = equipoService.agregarStock(new StockRequest("Notebook", 2, "Lenovo", "ThinkPad E14"));
+
+        assertEquals(2, nuevos.size());
+        assertEquals("NB-09", nuevos.get(0).getCodigoInterno());
+        assertEquals("NB-10", nuevos.get(1).getCodigoInterno());
+    }
+
+    @Test
+    void agregarStockConCantidadInvalida() {
+        when(tipoEquipoRepository.findByNombreIgnoreCase("Notebook")).thenReturn(Optional.of(new TipoEquipo(1L, "Notebook", "NB")));
+
+        ApiException ex = assertThrows(ApiException.class,
+                () -> equipoService.agregarStock(new StockRequest("Notebook", 0, "Lenovo", "")));
+
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+    }
+
+    @Test
+    void quitarStockBorraODaDeBaja() {
+        Equipo conHistorial = new Equipo(2L, "NB-02", "Notebook", "Lenovo", "", EstadoEquipo.DISPONIBLE, "");
+        when(tipoEquipoRepository.findByNombreIgnoreCase("Notebook")).thenReturn(Optional.of(new TipoEquipo(1L, "Notebook", "NB")));
+        when(equipoRepository.findByTipoIgnoreCaseAndEstadoOrderByCodigoInternoDesc("Notebook", EstadoEquipo.DISPONIBLE))
+                .thenReturn(List.of(conHistorial, equipo));
+        when(prestamoRepository.existsByEquipoId(2L)).thenReturn(true);
+
+        equipoService.quitarStock("Notebook", 2);
+
+        assertEquals(EstadoEquipo.DE_BAJA, conHistorial.getEstado());
+        verify(equipoRepository, times(1)).save(conHistorial);
+        verify(equipoRepository, times(1)).delete(equipo);
+    }
+
+    @Test
+    void quitarStockSinUnidadesSuficientes() {
+        when(tipoEquipoRepository.findByNombreIgnoreCase("Notebook")).thenReturn(Optional.of(new TipoEquipo(1L, "Notebook", "NB")));
+        when(equipoRepository.findByTipoIgnoreCaseAndEstadoOrderByCodigoInternoDesc("Notebook", EstadoEquipo.DISPONIBLE))
+                .thenReturn(List.of(equipo));
+
+        ApiException ex = assertThrows(ApiException.class, () -> equipoService.quitarStock("Notebook", 3));
+
+        assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+        verify(equipoRepository, never()).delete(any(Equipo.class));
     }
 }

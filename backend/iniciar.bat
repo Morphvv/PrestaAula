@@ -1,7 +1,5 @@
 @echo off
 setlocal
-rem Inicia el backend de PrestaAula en http://localhost:9050
-rem Si MySQL (XAMPP) esta encendido lo usa; si no, usa una base local en la carpeta data
 cd /d "%~dp0"
 
 call buscar-java.bat || (pause & exit /b 1)

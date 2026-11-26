@@ -18,7 +18,7 @@ data class Reserva(
     val equipoId: Long,
     val docenteId: Long,
     val curso: String,
-    val fecha: String,          // formato yyyy-MM-dd
+    val fecha: String,
     val bloqueInicio: Int,
     val bloqueFin: Int,
     val estado: EstadoReserva = EstadoReserva.PENDIENTE,

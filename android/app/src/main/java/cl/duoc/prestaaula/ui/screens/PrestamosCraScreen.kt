@@ -61,7 +61,6 @@ import cl.duoc.prestaaula.ui.theme.ColoresEstado
 import cl.duoc.prestaaula.viewmodel.AppViewModelProvider
 import cl.duoc.prestaaula.viewmodel.PrestamosCraViewModel
 
-// Pantalla principal del encargado CRA: entregas del dia, prestamos activos y prestamo directo
 @Composable
 fun PrestamosCraScreen(vm: PrestamosCraViewModel = viewModel(factory = AppViewModelProvider.Factory)) {
     val entregas by vm.entregasHoy.collectAsStateWithLifecycle()
@@ -73,7 +72,6 @@ fun PrestamosCraScreen(vm: PrestamosCraViewModel = viewModel(factory = AppViewMo
     var aRecibir by remember { mutableStateOf<PrestamoDetalle?>(null) }
     var directo by remember { mutableStateOf(false) }
 
-    // Primero van los que el docente aviso que devolvio y despues los atrasados
     val activosOrdenados = activos.sortedWith(
         compareByDescending<PrestamoDetalle> { it.prestamo.devolucionAvisada != null }
             .thenByDescending { it.estaAtrasado() }
@@ -110,7 +108,6 @@ fun PrestamosCraScreen(vm: PrestamosCraViewModel = viewModel(factory = AppViewMo
         )
     }
 
-    // Al entregar solo se permite buen estado o con observaciones, un equipo dañado no deberia salir
     aEntregar?.let { r ->
         DialogoCondicion(
             titulo = "Entregar ${r.codigoEquipo}",
@@ -121,7 +118,6 @@ fun PrestamosCraScreen(vm: PrestamosCraViewModel = viewModel(factory = AppViewMo
             onConfirmar = { c, o, _ -> vm.entregar(r, c, o) { aEntregar = null } }
         )
     }
-    // Al recibir se muestran todas las condiciones posibles
     aRecibir?.let { p ->
         DialogoCondicion(
             titulo = "Recibir ${p.codigoEquipo}",
@@ -162,7 +158,6 @@ private fun TarjetaEntrega(r: ReservaDetalle, onEntregar: () -> Unit) {
 @Composable
 private fun TarjetaActivo(p: PrestamoDetalle, onRecibir: () -> Unit) {
     val atrasado = p.estaAtrasado()
-    // Si el docente ya aviso la devolucion, la tarjeta se pinta de otro color para destacarla
     val colores = if (p.prestamo.devolucionAvisada != null)
         CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
     else CardDefaults.cardColors()
@@ -191,7 +186,6 @@ private fun TarjetaActivo(p: PrestamoDetalle, onRecibir: () -> Unit) {
     }
 }
 
-// Formulario para prestar un equipo sin reserva previa, parte desde el bloque actual
 @Composable
 private fun DialogoPrestamoDirecto(
     equipos: List<Equipo>,
@@ -219,7 +213,6 @@ private fun DialogoPrestamoDirecto(
                     label = { Text("Curso") }, singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 Text("Hasta el bloque", style = MaterialTheme.typography.labelLarge)
-                // Los bloques que ya pasaron quedan deshabilitados
                 SelectorBloques(inicio..hasta, onTocar = { if (it >= inicio) hasta = it }, habilitado = { it >= inicio })
                 Text(Horario.rango(inicio, hasta), style = MaterialTheme.typography.bodySmall)
                 Text("Estado al entregar", style = MaterialTheme.typography.labelLarge)

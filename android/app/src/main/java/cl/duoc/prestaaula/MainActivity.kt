@@ -21,7 +21,6 @@ import cl.duoc.prestaaula.ui.navigation.AppNavHost
 import cl.duoc.prestaaula.ui.theme.PrestaAulaTheme
 import kotlinx.coroutines.launch
 
-// Unica Activity de la app, todas las pantallas son Composables que maneja el NavHost
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,7 +34,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun RaizApp() {
     val snackbar = remember { SnackbarHostState() }
-    // Escucha los mensajes que mandan los ViewModels y los muestra abajo como Snackbar
     LaunchedEffect(Unit) {
         Avisos.flujo.collect { mensaje ->
             launch {

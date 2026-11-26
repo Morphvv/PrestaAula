@@ -9,8 +9,6 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 
-// Dia y hora fijos para los tests: miercoles 2 de diciembre de 2026 a las 10:00 (bloque 3).
-// Asi las pruebas dan el mismo resultado a cualquier hora, dia o zona horaria del PC.
 @TestConfiguration
 public class RelojFijo {
 

@@ -42,13 +42,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-// Boton para tomar una foto con la camara y vista previa de la foto tomada.
-// Pide el permiso de camara la primera vez que se usa.
 @Composable
 fun SelectorFoto(foto: File?, onCambio: (File?) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // Se guarda la ruta con rememberSaveable por si Android cierra la app mientras la camara esta abierta
     var pendiente by rememberSaveable { mutableStateOf<String?>(null) }
     var procesando by remember { mutableStateOf(false) }
 

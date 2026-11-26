@@ -1,13 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Permiso para conectarse al backend -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Camara para fotografiar el equipo al recibir una devolucion -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
-    <!-- PrestaAulaApp se crea antes que cualquier pantalla, ahi armamos la base de datos -->
     <application
         android:name=".PrestaAulaApp"
         android:allowBackup="true"
@@ -27,7 +24,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Le da a la app de camara una ruta donde guardar la foto -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fotos"

@@ -46,7 +46,6 @@ import cl.duoc.prestaaula.ui.theme.ColoresEstado
 import cl.duoc.prestaaula.viewmodel.AppViewModelProvider
 import cl.duoc.prestaaula.viewmodel.DocenteViewModel
 
-// Pestaña Mis reservas: las vigentes arriba y las de las ultimas dos semanas abajo
 @Composable
 fun MisReservasScreen(vm: DocenteViewModel = viewModel(factory = AppViewModelProvider.Factory)) {
     val reservas by vm.reservas.collectAsStateWithLifecycle()
@@ -62,7 +61,6 @@ fun MisReservasScreen(vm: DocenteViewModel = viewModel(factory = AppViewModelPro
     ) {
         item { TituloSeccion("Próximas y en curso") }
         if (vigentes.isEmpty()) item { EstadoVacio("No tienes reservas próximas.\nRevisa la pestaña Disponibilidad para reservar.") }
-        // Solo se pueden cancelar las reservas que aun no se retiran
         items(vigentes, key = { it.reserva.id }) { r ->
             TarjetaReserva(r, onCancelar = if (r.reserva.estado == EstadoReserva.PENDIENTE) ({ aCancelar = r }) else null)
         }
@@ -100,7 +98,6 @@ private fun TarjetaReserva(r: ReservaDetalle, onCancelar: (() -> Unit)?) {
     }
 }
 
-// Pestaña Mis prestamos: equipos que el docente tiene en su poder y los ya devueltos
 @Composable
 fun MisPrestamosScreen(vm: DocenteViewModel = viewModel(factory = AppViewModelProvider.Factory)) {
     val prestamos by vm.prestamos.collectAsStateWithLifecycle()
@@ -144,7 +141,6 @@ private fun TarjetaPrestamoDocente(d: PrestamoDetalle, onConfirmar: () -> Unit, 
                     if (p.retiroConfirmado) Etiqueta("Retiro confirmado", ColoresEstado.verde)
                     if (p.devolucionAvisada != null) Etiqueta("Devolución avisada · pendiente revisión CRA", ColoresEstado.azul)
                 }
-                // Los botones desaparecen una vez que el docente ya hizo esa accion
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!p.retiroConfirmado) OutlinedButton(onClick = onConfirmar) { Text("Confirmar retiro") }
                     if (p.devolucionAvisada == null) Button(onClick = onAvisar) { Text("Ya lo devolví") }

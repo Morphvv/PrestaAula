@@ -10,7 +10,6 @@ import cl.duoc.prestaaula.repository.PrestaRepository
 import kotlinx.coroutines.flow.map
 import java.io.File
 
-// ViewModel de la pestaña Prestamos del encargado CRA (entregas, devoluciones y prestamo directo)
 class PrestamosCraViewModel(private val repo: PrestaRepository, private val sesion: Sesion) : BaseViewModel() {
 
     val entregasHoy = repo.observarEntregasPendientes(Fechas.hoy()).estado(emptyList())
@@ -20,7 +19,6 @@ class PrestamosCraViewModel(private val repo: PrestaRepository, private val sesi
         .estado(emptyList())
     val docentes = repo.observarDocentes().estado(emptyList())
 
-    // El id del encargado se guarda en el prestamo para saber quien entrego y quien recibio
     fun entregar(reserva: ReservaDetalle, condicion: Condicion, obs: String, alTerminar: () -> Unit) {
         val u = sesion.actual ?: return
         ejecutar(

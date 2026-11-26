@@ -1,5 +1,6 @@
 package cl.duoc.prestaaula.service;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -7,12 +8,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import cl.duoc.prestaaula.dto.StockRequest;
 import cl.duoc.prestaaula.exception.ApiException;
 import cl.duoc.prestaaula.model.Equipo;
 import cl.duoc.prestaaula.model.EstadoEquipo;
+import cl.duoc.prestaaula.model.TipoEquipo;
 import cl.duoc.prestaaula.repository.EquipoRepository;
 import cl.duoc.prestaaula.repository.PrestamoRepository;
 import cl.duoc.prestaaula.repository.ReservaRepository;
+import cl.duoc.prestaaula.repository.TipoEquipoRepository;
 
 @Service
 public class EquipoService {
@@ -28,6 +32,9 @@ public class EquipoService {
 
     @Autowired
     private ReservaRepository reservaRepository;
+
+    @Autowired
+    private TipoEquipoRepository tipoEquipoRepository;
 
     public List<Equipo> listarEquipos() {
         return equipoRepository.findAllByOrderByTipoAscCodigoInternoAsc();
@@ -55,7 +62,6 @@ public class EquipoService {
         equipo.setId(id);
         if (equipoRepository.existsByCodigoInternoIgnoreCaseAndIdNot(equipo.getCodigoInterno(), id))
             throw ApiException.conflicto("Ya existe un equipo con el código " + equipo.getCodigoInterno());
-        // El estado Prestado solo lo pone el sistema al registrar un prestamo
         boolean conPrestamo = prestamoRepository.findFirstByEquipoIdAndDevolucionIsNull(id).isPresent();
         if (conPrestamo && equipo.getEstado() != EstadoEquipo.PRESTADO) throw ApiException.conflicto(CON_PRESTAMO);
         if (!conPrestamo && equipo.getEstado() == EstadoEquipo.PRESTADO) throw ApiException.solicitudInvalida(SOLO_SISTEMA);
@@ -72,13 +78,61 @@ public class EquipoService {
         return equipoRepository.save(equipo);
     }
 
-    // Solo se elimina un equipo sin historial, si ya se presto hay que darlo de baja
     @Transactional
     public void eliminarEquipo(Long id) {
         obtenerPorId(id);
         if (reservaRepository.existsByEquipoId(id) || prestamoRepository.existsByEquipoId(id))
             throw ApiException.conflicto("El equipo tiene reservas o préstamos registrados. Dalo de baja en vez de eliminarlo.");
         equipoRepository.deleteById(id);
+    }
+
+    @Transactional
+    public List<Equipo> agregarStock(StockRequest datos) {
+        TipoEquipo tipo = tipoDe(datos.getTipo());
+        int cantidad = cantidadValida(datos.getCantidad());
+        String marca = texto(datos.getMarca());
+        if (marca.isEmpty()) throw ApiException.solicitudInvalida("Indica la marca");
+        String prefijo = tipo.getPrefijo() + "-";
+        int ultimo = 0;
+        for (Equipo e : equipoRepository.findByCodigoInternoStartingWith(prefijo)) {
+            String resto = e.getCodigoInterno().substring(prefijo.length());
+            if (resto.matches("\\d+")) ultimo = Math.max(ultimo, Integer.parseInt(resto));
+        }
+        List<Equipo> nuevos = new ArrayList<>();
+        for (int n = 1; n <= cantidad; n++) {
+            String codigo = String.format("%s%02d", prefijo, ultimo + n);
+            nuevos.add(new Equipo(null, codigo, tipo.getNombre(), marca, texto(datos.getModelo()), EstadoEquipo.DISPONIBLE, ""));
+        }
+        return equipoRepository.saveAll(nuevos);
+    }
+
+    @Transactional
+    public void quitarStock(String nombreTipo, Integer cantidad) {
+        TipoEquipo tipo = tipoDe(nombreTipo);
+        int n = cantidadValida(cantidad);
+        List<Equipo> disponibles = equipoRepository
+                .findByTipoIgnoreCaseAndEstadoOrderByCodigoInternoDesc(tipo.getNombre(), EstadoEquipo.DISPONIBLE);
+        if (disponibles.size() < n)
+            throw ApiException.conflicto("Solo hay " + disponibles.size() + " unidades disponibles de " + tipo.getNombre());
+        for (Equipo e : disponibles.subList(0, n)) {
+            if (reservaRepository.existsByEquipoId(e.getId()) || prestamoRepository.existsByEquipoId(e.getId())) {
+                e.setEstado(EstadoEquipo.DE_BAJA);
+                equipoRepository.save(e);
+            } else {
+                equipoRepository.delete(e);
+            }
+        }
+    }
+
+    private TipoEquipo tipoDe(String nombre) {
+        return tipoEquipoRepository.findByNombreIgnoreCase(texto(nombre))
+                .orElseThrow(() -> ApiException.noEncontrado("Producto no encontrado"));
+    }
+
+    private int cantidadValida(Integer cantidad) {
+        if (cantidad == null || cantidad < 1 || cantidad > 50)
+            throw ApiException.solicitudInvalida("La cantidad debe estar entre 1 y 50");
+        return cantidad;
     }
 
     private Equipo normalizar(Equipo datos) {

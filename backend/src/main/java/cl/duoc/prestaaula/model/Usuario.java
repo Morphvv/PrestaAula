@@ -31,7 +31,6 @@ public class Usuario {
     @Column(nullable = false, unique = true, length = 100)
     private String correo;
 
-    // Se recibe en el login pero nunca se envia en las respuestas
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     @Column(nullable = false, length = 10)
     private String pin;
@@ -39,4 +38,11 @@ public class Usuario {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private Rol rol;
+
+    @Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT TRUE")
+    private boolean activo = true;
+
+    public Usuario(Long id, String nombre, String correo, String pin, Rol rol) {
+        this(id, nombre, correo, pin, rol, true);
+    }
 }

@@ -30,7 +30,6 @@ public class ArchivoFotoService {
     @Value("${prestaaula.fotos.carpeta:uploads/devoluciones}")
     private String carpeta;
 
-    // Guarda el archivo con un nombre unico y devuelve ese nombre
     public String guardar(MultipartFile archivo) {
         if (archivo == null || archivo.isEmpty()) throw ApiException.solicitudInvalida("Adjunta la foto del equipo");
         String extension = EXTENSIONES.get(archivo.getContentType());

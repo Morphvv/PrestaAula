@@ -1,6 +1,5 @@
 @echo off
 setlocal
-rem Corre las pruebas del backend. Usan una base en memoria, no necesitan MySQL.
 cd /d "%~dp0"
 
 call buscar-java.bat || (pause & exit /b 1)

@@ -15,11 +15,10 @@ import cl.duoc.prestaaula.data.model.Prestamo
 import cl.duoc.prestaaula.data.model.PrestamoDetalle
 import cl.duoc.prestaaula.data.model.Reserva
 import cl.duoc.prestaaula.data.model.ReservaDetalle
+import cl.duoc.prestaaula.data.model.TipoConStock
+import cl.duoc.prestaaula.data.model.TipoEquipo
 import cl.duoc.prestaaula.data.model.Usuario
 import kotlinx.coroutines.flow.Flow
-
-// Las funciones que devuelven Flow se actualizan solas cuando cambia la tabla,
-// asi la interfaz siempre muestra los datos al dia sin tener que recargar
 
 @Dao
 interface UsuarioDao {
@@ -29,12 +28,23 @@ interface UsuarioDao {
     @Insert
     suspend fun insertarHorarios(horarios: List<HorarioDocente>)
 
-    // Login simple con correo y PIN, el correo se compara sin importar mayusculas
-    @Query("SELECT * FROM usuarios WHERE lower(correo) = lower(:correo) AND pin = :pin LIMIT 1")
+    @Query("SELECT * FROM usuarios WHERE lower(correo) = lower(:correo) AND pin = :pin AND activo = 1 LIMIT 1")
     suspend fun login(correo: String, pin: String): Usuario?
 
-    @Query("SELECT * FROM usuarios WHERE rol = 'DOCENTE' ORDER BY nombre")
+    @Query("SELECT * FROM usuarios WHERE rol = 'DOCENTE' AND activo = 1 ORDER BY nombre")
     fun observarDocentes(): Flow<List<Usuario>>
+
+    @Query("SELECT * FROM usuarios WHERE id = :id")
+    suspend fun porId(id: Long): Usuario?
+
+    @Query("SELECT COUNT(*) > 0 FROM usuarios WHERE lower(correo) = lower(:correo)")
+    suspend fun existeCorreo(correo: String): Boolean
+
+    @Query("UPDATE usuarios SET activo = 0 WHERE id = :id")
+    suspend fun desactivar(id: Long)
+
+    @Query("DELETE FROM usuarios WHERE id = :id")
+    suspend fun eliminar(id: Long)
 
     @Query("SELECT COUNT(*) FROM usuarios")
     suspend fun contar(): Int
@@ -42,7 +52,6 @@ interface UsuarioDao {
     @Query("SELECT * FROM horarios_docente WHERE docenteId = :docenteId AND diaSemana = :dia ORDER BY bloque")
     suspend fun horarioDelDia(docenteId: Long, dia: Int): List<HorarioDocente>
 
-    // Para reemplazar los datos locales con los del servidor
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertarTodos(usuarios: List<Usuario>)
 
@@ -51,6 +60,44 @@ interface UsuarioDao {
 
     @Query("DELETE FROM horarios_docente")
     suspend fun borrarHorarios()
+
+    @Query("DELETE FROM horarios_docente WHERE docenteId = :docenteId")
+    suspend fun borrarHorariosDe(docenteId: Long)
+}
+
+@Dao
+interface TipoEquipoDao {
+    @Query(
+        """SELECT t.*,
+                  (SELECT COUNT(*) FROM equipos e WHERE lower(e.tipo) = lower(t.nombre) AND e.estado != 'DE_BAJA') AS total,
+                  (SELECT COUNT(*) FROM equipos e WHERE lower(e.tipo) = lower(t.nombre) AND e.estado = 'DISPONIBLE') AS disponibles
+           FROM tipos_equipo t ORDER BY t.nombre"""
+    )
+    fun observarConStock(): Flow<List<TipoConStock>>
+
+    @Query("SELECT * FROM tipos_equipo WHERE id = :id")
+    suspend fun porId(id: Long): TipoEquipo?
+
+    @Query("SELECT * FROM tipos_equipo WHERE lower(nombre) = lower(:nombre) LIMIT 1")
+    suspend fun porNombre(nombre: String): TipoEquipo?
+
+    @Query("SELECT COUNT(*) > 0 FROM tipos_equipo WHERE lower(nombre) = lower(:nombre)")
+    suspend fun existeNombre(nombre: String): Boolean
+
+    @Query("SELECT COUNT(*) > 0 FROM tipos_equipo WHERE upper(prefijo) = upper(:prefijo)")
+    suspend fun existePrefijo(prefijo: String): Boolean
+
+    @Insert
+    suspend fun insertar(tipo: TipoEquipo): Long
+
+    @Query("DELETE FROM tipos_equipo WHERE id = :id")
+    suspend fun eliminar(id: Long)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertarTodos(tipos: List<TipoEquipo>)
+
+    @Query("DELETE FROM tipos_equipo")
+    suspend fun borrarTodos()
 }
 
 @Dao
@@ -76,6 +123,15 @@ interface EquipoDao {
     @Query("DELETE FROM equipos WHERE id = :id")
     suspend fun eliminar(id: Long)
 
+    @Query("SELECT COUNT(*) FROM equipos WHERE lower(tipo) = lower(:tipo)")
+    suspend fun contarDeTipo(tipo: String): Int
+
+    @Query("SELECT codigoInterno FROM equipos WHERE codigoInterno LIKE :prefijo || '%'")
+    suspend fun codigosConPrefijo(prefijo: String): List<String>
+
+    @Query("SELECT * FROM equipos WHERE lower(tipo) = lower(:tipo) AND estado = 'DISPONIBLE' ORDER BY codigoInterno DESC")
+    suspend fun disponiblesDeTipo(tipo: String): List<Equipo>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertarTodos(equipos: List<Equipo>)
 
@@ -83,7 +139,6 @@ interface EquipoDao {
     suspend fun borrarTodos()
 }
 
-// Consulta base que junta la reserva con el equipo y el docente, se reutiliza en varias queries
 const val SQL_RESERVA_DETALLE = """
     SELECT r.*, e.codigoInterno AS codigoEquipo, e.tipo AS tipoEquipo, e.marca AS marcaEquipo,
            u.nombre AS nombreDocente
@@ -103,9 +158,6 @@ interface ReservaDao {
     @Query("UPDATE reservas SET estado = :estado WHERE id = :id")
     suspend fun cambiarEstado(id: Long, estado: EstadoReserva)
 
-    // Cuenta las reservas activas del mismo equipo que se cruzan con los bloques pedidos.
-    // Dos rangos se cruzan si uno empieza antes de que termine el otro y viceversa.
-    // Si devuelve mas de 0 hay choque de horario y no se puede reservar.
     @Query(
         """SELECT COUNT(*) FROM reservas
            WHERE equipoId = :equipoId AND fecha = :fecha
@@ -123,12 +175,17 @@ interface ReservaDao {
     @Query(SQL_RESERVA_DETALLE + " WHERE r.fecha = :fecha AND r.estado = 'PENDIENTE' ORDER BY r.bloqueInicio")
     fun observarPendientesDelDia(fecha: String): Flow<List<ReservaDetalle>>
 
-    // Las reservas de dias pasados que nunca se retiraron quedan como no retiradas
     @Query("UPDATE reservas SET estado = 'NO_RETIRADA' WHERE estado = 'PENDIENTE' AND fecha < :hoy")
     suspend fun marcarNoRetiradas(hoy: String)
 
     @Query("SELECT COUNT(*) FROM reservas WHERE equipoId = :equipoId")
     suspend fun contarDeEquipo(equipoId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM reservas WHERE docenteId = :docenteId")
+    suspend fun contarDeDocente(docenteId: Long): Int
+
+    @Query("UPDATE reservas SET estado = 'CANCELADA' WHERE docenteId = :docenteId AND estado = 'PENDIENTE'")
+    suspend fun cancelarPendientesDeDocente(docenteId: Long)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertarTodas(reservas: List<Reserva>)
@@ -137,7 +194,6 @@ interface ReservaDao {
     suspend fun borrarTodas()
 }
 
-// Consulta base del prestamo con su equipo, docente y reserva (LEFT JOIN porque puede no tener reserva)
 const val SQL_PRESTAMO_DETALLE = """
     SELECT p.*, e.codigoInterno AS codigoEquipo, e.tipo AS tipoEquipo, e.marca AS marcaEquipo,
            u.nombre AS nombreDocente, r.fecha AS fechaReserva, r.bloqueFin AS bloqueFinReserva
@@ -158,12 +214,17 @@ interface PrestamoDao {
     @Query("SELECT * FROM prestamos WHERE id = :id")
     suspend fun porId(id: Long): Prestamo?
 
-    // Un prestamo sin fecha de devolucion significa que el equipo sigue afuera
     @Query("SELECT * FROM prestamos WHERE equipoId = :equipoId AND devolucion IS NULL LIMIT 1")
     suspend fun activoDeEquipo(equipoId: Long): Prestamo?
 
     @Query("SELECT COUNT(*) FROM prestamos WHERE equipoId = :equipoId")
     suspend fun contarDeEquipo(equipoId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM prestamos WHERE docenteId = :docenteId")
+    suspend fun contarDeDocente(docenteId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM prestamos WHERE docenteId = :docenteId AND devolucion IS NULL")
+    suspend fun contarActivosDeDocente(docenteId: Long): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertarTodos(prestamos: List<Prestamo>)
@@ -177,14 +238,11 @@ interface PrestamoDao {
     @Query(SQL_PRESTAMO_DETALLE + " WHERE p.docenteId = :docenteId ORDER BY p.retiro DESC LIMIT 50")
     fun observarDeDocente(docenteId: Long): Flow<List<PrestamoDetalle>>
 
-    // Historial completo del equipo, sirve para saber quien fue el responsable de cada daño
     @Query(SQL_PRESTAMO_DETALLE + " WHERE p.equipoId = :equipoId ORDER BY p.retiro DESC")
     fun observarHistorialEquipo(equipoId: Long): Flow<List<PrestamoDetalle>>
 
     @Query(SQL_PRESTAMO_DETALLE + " WHERE p.condicionDevolucion IS NOT NULL AND p.condicionDevolucion != 'BUENO' AND p.retiro >= :desde ORDER BY p.devolucion DESC LIMIT 30")
     fun observarIncidencias(desde: Long): Flow<List<PrestamoDetalle>>
-
-    // Consultas de los reportes, todas filtran desde la fecha del periodo elegido
 
     @Query("SELECT COUNT(*) FROM prestamos WHERE retiro >= :desde")
     fun contarDesde(desde: Long): Flow<Int>

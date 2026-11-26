@@ -13,7 +13,7 @@ import androidx.room.PrimaryKey
 data class HorarioDocente(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val docenteId: Long,
-    val diaSemana: Int,         // 1 es lunes y 5 es viernes
+    val diaSemana: Int,
     val bloque: Int,
     val curso: String,
     val asignatura: String

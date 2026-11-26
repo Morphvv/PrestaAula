@@ -11,7 +11,6 @@ import cl.duoc.prestaaula.model.Reserva;
 @Repository
 public interface ReservaRepository extends JpaRepository<Reserva, Long> {
 
-    // Dos rangos se cruzan si uno empieza antes de que termine el otro y viceversa
     @Query("""
             SELECT COUNT(r) FROM Reserva r
             WHERE r.equipoId = :equipoId AND r.fecha = :fecha
@@ -29,4 +28,13 @@ public interface ReservaRepository extends JpaRepository<Reserva, Long> {
     int marcarNoRetiradas(@Param("hoy") String hoy);
 
     boolean existsByEquipoId(Long equipoId);
+
+    boolean existsByDocenteId(Long docenteId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE Reserva r SET r.estado = cl.duoc.prestaaula.model.EstadoReserva.CANCELADA
+            WHERE r.docenteId = :docenteId AND r.estado = cl.duoc.prestaaula.model.EstadoReserva.PENDIENTE
+            """)
+    int cancelarPendientesDeDocente(@Param("docenteId") Long docenteId);
 }

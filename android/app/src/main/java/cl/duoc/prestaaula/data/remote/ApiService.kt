@@ -5,6 +5,7 @@ import cl.duoc.prestaaula.data.model.EstadoEquipo
 import cl.duoc.prestaaula.data.model.HorarioDocente
 import cl.duoc.prestaaula.data.model.Prestamo
 import cl.duoc.prestaaula.data.model.Reserva
+import cl.duoc.prestaaula.data.model.TipoEquipo
 import cl.duoc.prestaaula.data.model.Usuario
 import okhttp3.MultipartBody
 import retrofit2.Response
@@ -18,7 +19,6 @@ import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
 
-// Endpoints del backend PrestaAula (Spring Boot)
 interface ApiService {
 
     @POST("api/v1/usuarios/login")
@@ -26,6 +26,27 @@ interface ApiService {
 
     @GET("api/v1/usuarios")
     suspend fun listarUsuarios(): Response<List<Usuario>>
+
+    @POST("api/v1/usuarios")
+    suspend fun crearDocente(@Body usuario: Usuario): Response<Usuario>
+
+    @DELETE("api/v1/usuarios/{id}")
+    suspend fun eliminarDocente(@Path("id") id: Long): Response<Unit>
+
+    @GET("api/v1/tipos")
+    suspend fun listarTipos(): Response<List<TipoEquipo>>
+
+    @POST("api/v1/tipos")
+    suspend fun crearTipo(@Body tipo: TipoEquipo): Response<TipoEquipo>
+
+    @DELETE("api/v1/tipos/{id}")
+    suspend fun eliminarTipo(@Path("id") id: Long): Response<Unit>
+
+    @POST("api/v1/equipos/stock")
+    suspend fun agregarStock(@Body datos: StockRequest): Response<List<Equipo>>
+
+    @DELETE("api/v1/equipos/stock")
+    suspend fun quitarStock(@Query("tipo") tipo: String, @Query("cantidad") cantidad: Int): Response<Unit>
 
     @GET("api/v1/horarios")
     suspend fun listarHorarios(): Response<List<HorarioDocente>>

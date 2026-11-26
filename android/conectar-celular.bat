@@ -1,6 +1,4 @@
 @echo off
-rem Conecta un celular por USB al backend del PC, sin depender de la red de la universidad.
-rem Requiere la depuracion USB activada en el celular.
 setlocal
 set "ADB=%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe"
 if not exist "%ADB%" set "ADB=adb"

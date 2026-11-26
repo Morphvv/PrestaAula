@@ -9,11 +9,14 @@ import cl.duoc.prestaaula.data.local.AppDatabase
 import cl.duoc.prestaaula.data.local.EquipoDao
 import cl.duoc.prestaaula.data.local.PrestamoDao
 import cl.duoc.prestaaula.data.local.ReservaDao
+import cl.duoc.prestaaula.data.local.TipoEquipoDao
 import cl.duoc.prestaaula.data.local.UsuarioDao
 import cl.duoc.prestaaula.data.model.Condicion
 import cl.duoc.prestaaula.data.model.EstadoEquipo
 import cl.duoc.prestaaula.data.model.Prestamo
 import cl.duoc.prestaaula.data.model.Reserva
+import cl.duoc.prestaaula.data.model.Rol
+import cl.duoc.prestaaula.data.model.TipoEquipo
 import cl.duoc.prestaaula.data.model.Usuario
 import cl.duoc.prestaaula.data.remote.ApiService
 import cl.duoc.prestaaula.AYER
@@ -56,6 +59,7 @@ class PrestaRepositoryTest {
     private val equipoDao = mockk<EquipoDao>(relaxed = true)
     private val reservaDao = mockk<ReservaDao>(relaxed = true)
     private val prestamoDao = mockk<PrestamoDao>(relaxed = true)
+    private val tipoDao = mockk<TipoEquipoDao>(relaxed = true)
     private val api = mockk<ApiService>()
 
     private lateinit var local: PrestaRepository
@@ -67,6 +71,7 @@ class PrestaRepositoryTest {
         every { db.equipoDao() } returns equipoDao
         every { db.reservaDao() } returns reservaDao
         every { db.prestamoDao() } returns prestamoDao
+        every { db.tipoEquipoDao() } returns tipoDao
         mockkStatic("androidx.room.RoomDatabaseKt")
         val bloque = slot<suspend () -> Any?>()
         coEvery { db.withTransaction(capture(bloque)) } coAnswers { bloque.captured.invoke() }
@@ -82,6 +87,7 @@ class PrestaRepositoryTest {
     private fun servidorSinDatos() {
         coEvery { api.listarUsuarios() } returns Response.success(emptyList())
         coEvery { api.listarHorarios() } returns Response.success(emptyList())
+        coEvery { api.listarTipos() } returns Response.success(emptyList())
         coEvery { api.listarEquipos() } returns Response.success(emptyList())
         coEvery { api.listarReservas() } returns Response.success(emptyList())
         coEvery { api.listarPrestamos() } returns Response.success(emptyList())
@@ -319,5 +325,106 @@ class PrestaRepositoryTest {
         remoto.inicializar()
 
         coVerify(exactly = 0) { usuarioDao.insertarTodos(any()) }
+    }
+
+    @Test
+    fun crearDocenteConPinCorto() = runTest {
+        val resultado = local.crearDocente("Ana Pérez", "ana@marcelapaz.cl", "12")
+
+        assertEquals("El PIN debe tener entre 4 y 10 dígitos", resultado.exceptionOrNull()?.message)
+        coVerify(exactly = 0) { usuarioDao.insertar(any()) }
+    }
+
+    @Test
+    fun crearDocenteGuardaComoDocente() = runTest {
+        coEvery { usuarioDao.existeCorreo(any()) } returns false
+
+        val resultado = local.crearDocente(" Ana Pérez ", " Ana@MarcelaPaz.cl ", "4321")
+
+        assertTrue(resultado.isSuccess)
+        coVerify { usuarioDao.insertar(match { it.rol == Rol.DOCENTE && it.correo == "ana@marcelapaz.cl" && it.nombre == "Ana Pérez" }) }
+    }
+
+    @Test
+    fun eliminarDocenteConHistorialLoDesactiva() = runTest {
+        coEvery { usuarioDao.porId(2L) } returns crearUsuario()
+        coEvery { prestamoDao.contarDeDocente(2L) } returns 3
+
+        val resultado = local.eliminarDocente(2L)
+
+        assertTrue(resultado.isSuccess)
+        coVerify { usuarioDao.desactivar(2L) }
+        coVerify { reservaDao.cancelarPendientesDeDocente(2L) }
+        coVerify(exactly = 0) { usuarioDao.eliminar(any()) }
+    }
+
+    @Test
+    fun eliminarDocenteConPrestamoActivo() = runTest {
+        coEvery { usuarioDao.porId(2L) } returns crearUsuario()
+        coEvery { prestamoDao.contarActivosDeDocente(2L) } returns 1
+
+        val resultado = local.eliminarDocente(2L)
+
+        assertEquals("El docente tiene un préstamo sin devolver", resultado.exceptionOrNull()?.message)
+        coVerify(exactly = 0) { usuarioDao.desactivar(any()) }
+    }
+
+    @Test
+    fun agregarStockContinuaLaNumeracion() = runTest {
+        coEvery { tipoDao.porNombre("Notebook") } returns TipoEquipo(1L, "Notebook", "NB")
+        coEvery { equipoDao.codigosConPrefijo("NB-") } returns listOf("NB-01", "NB-08")
+
+        val resultado = local.agregarStock("Notebook", 2, "Lenovo", "ThinkPad E14")
+
+        assertTrue(resultado.isSuccess)
+        coVerify { equipoDao.insertar(match { it.codigoInterno == "NB-09" }) }
+        coVerify { equipoDao.insertar(match { it.codigoInterno == "NB-10" }) }
+    }
+
+    @Test
+    fun quitarStockSinUnidadesSuficientes() = runTest {
+        coEvery { tipoDao.porNombre("Notebook") } returns TipoEquipo(1L, "Notebook", "NB")
+        coEvery { equipoDao.disponiblesDeTipo("Notebook") } returns listOf(crearEquipo())
+
+        val resultado = local.quitarStock("Notebook", 2)
+
+        assertEquals("Solo hay 1 unidades disponibles de Notebook", resultado.exceptionOrNull()?.message)
+        coVerify(exactly = 0) { equipoDao.eliminar(any()) }
+    }
+
+    @Test
+    fun quitarStockDaDeBajaLosQueTienenHistorial() = runTest {
+        coEvery { tipoDao.porNombre("Notebook") } returns TipoEquipo(1L, "Notebook", "NB")
+        coEvery { equipoDao.disponiblesDeTipo("Notebook") } returns listOf(crearEquipo(id = 2L, codigo = "NB-02"), crearEquipo())
+        coEvery { prestamoDao.contarDeEquipo(2L) } returns 1
+
+        val resultado = local.quitarStock("Notebook", 2)
+
+        assertTrue(resultado.isSuccess)
+        coVerify { equipoDao.cambiarEstado(2L, EstadoEquipo.DE_BAJA) }
+        coVerify { equipoDao.eliminar(1L) }
+    }
+
+    @Test
+    fun eliminarTipoConEquipos() = runTest {
+        coEvery { tipoDao.porId(1L) } returns TipoEquipo(1L, "Notebook", "NB")
+        coEvery { equipoDao.contarDeTipo("Notebook") } returns 8
+
+        val resultado = local.eliminarTipo(1L)
+
+        assertEquals("Aún hay equipos de Notebook. Quita su stock primero.", resultado.exceptionOrNull()?.message)
+        coVerify(exactly = 0) { tipoDao.eliminar(any()) }
+    }
+
+    @Test
+    fun conBackendAgregarStockUsaLaApi() = runTest {
+        servidorSinDatos()
+        coEvery { api.agregarStock(any()) } returns Response.success(emptyList())
+
+        val resultado = remoto.agregarStock("Notebook", 3, " Lenovo ", "")
+
+        assertTrue(resultado.isSuccess)
+        coVerify { api.agregarStock(match { it.tipo == "Notebook" && it.cantidad == 3 && it.marca == "Lenovo" }) }
+        coVerify(exactly = 0) { equipoDao.insertar(any()) }
     }
 }

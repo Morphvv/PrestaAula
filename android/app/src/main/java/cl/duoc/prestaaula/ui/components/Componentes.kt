@@ -62,9 +62,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-// Componentes reutilizables que se usan en varias pantallas
-
-// Etiqueta de color para mostrar estados (disponible, prestado, dañado, etc.)
 @Composable
 fun Etiqueta(texto: String, color: Color, modifier: Modifier = Modifier) {
     Surface(
@@ -127,7 +124,6 @@ fun IconoTipo(tipo: String, modifier: Modifier = Modifier) {
     }
 }
 
-// Campo que al tocarlo abre una lista de opciones en un dialogo (funciona con cualquier tipo T)
 @Composable
 fun <T> CampoSelector(
     etiqueta: String,
@@ -180,7 +176,6 @@ fun SelectorCondicion(opciones: List<Condicion>, seleccion: Condicion, onCambio:
     }
 }
 
-// Fila de chips con los bloques del dia, los que estan dentro del rango salen marcados
 @Composable
 fun SelectorBloques(rango: IntRange, onTocar: (Int) -> Unit, habilitado: (Int) -> Boolean = { true }) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -209,11 +204,9 @@ fun SelectorFecha(fecha: LocalDate, onCambio: (LocalDate) -> Unit) {
         leadingIcon = { Icon(Icons.Filled.DateRange, contentDescription = null) }
     )
     if (abierto) {
-        // El DatePicker trabaja en UTC, por eso las conversiones usan ZoneOffset.UTC
         val hoyUtc = Fechas.hoy().atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
         val estado = rememberDatePickerState(
             initialSelectedDateMillis = fecha.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(),
-            // Solo deja elegir desde hoy en adelante y de lunes a viernes
             selectableDates = object : SelectableDates {
                 override fun isSelectableDate(utcTimeMillis: Long): Boolean {
                     val dia = Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).dayOfWeek.value
@@ -238,8 +231,6 @@ fun SelectorFecha(fecha: LocalDate, onCambio: (LocalDate) -> Unit) {
     }
 }
 
-// Dialogo para registrar en que estado esta el equipo al entregarlo o recibirlo.
-// Si no esta en buen estado, las observaciones son obligatorias.
 @Composable
 fun DialogoCondicion(
     titulo: String,

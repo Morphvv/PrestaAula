@@ -11,6 +11,7 @@ import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -44,29 +45,28 @@ enum class Pestana(val titulo: String, val icono: ImageVector) {
     MIS_PRESTAMOS("Mis préstamos", Icons.Filled.SwapHoriz),
     PRESTAMOS("Préstamos", Icons.Filled.SwapHoriz),
     INVENTARIO("Inventario", Icons.Filled.Inventory2),
-    REPORTES("Reportes", Icons.Filled.Assessment)
+    REPORTES("Reportes", Icons.Filled.Assessment),
+    DOCENTES("Docentes", Icons.Filled.Groups)
 }
 
-// Aqui se define que pestañas ve cada rol, asi se controla el acceso a cada funcion
 fun pestanasPara(rol: Rol): List<Pestana> = when (rol) {
     Rol.DOCENTE -> listOf(Pestana.DISPONIBILIDAD, Pestana.MIS_RESERVAS, Pestana.MIS_PRESTAMOS)
-    Rol.ENCARGADO_CRA -> listOf(Pestana.PRESTAMOS, Pestana.DISPONIBILIDAD, Pestana.INVENTARIO, Pestana.REPORTES)
-    Rol.JEFE_UTP, Rol.ADMINISTRACION -> listOf(Pestana.REPORTES, Pestana.INVENTARIO, Pestana.DISPONIBILIDAD)
+    Rol.ENCARGADO_CRA -> listOf(Pestana.PRESTAMOS, Pestana.DISPONIBILIDAD, Pestana.INVENTARIO, Pestana.REPORTES, Pestana.DOCENTES)
+    Rol.JEFE_UTP, Rol.ADMINISTRACION -> listOf(Pestana.REPORTES, Pestana.INVENTARIO, Pestana.DISPONIBILIDAD, Pestana.DOCENTES)
 }
 
-// Pantalla principal con barra superior y barra de navegacion inferior
 @Composable
 fun MainScreen(
     sesion: Sesion,
     onCerrarSesion: () -> Unit,
     onAbrirEquipo: (Long) -> Unit,
     onNuevoEquipo: () -> Unit,
+    onAbrirStock: () -> Unit,
     vm: MainViewModel = viewModel(factory = AppViewModelProvider.Factory)
 ) {
     val usuario by sesion.usuario.collectAsStateWithLifecycle()
     val u = usuario ?: return
     val pestanas = remember(u.rol) { pestanasPara(u.rol) }
-    // rememberSaveable mantiene la pestaña elegida si se gira el celular
     var indice by rememberSaveable { mutableIntStateOf(0) }
     val actual = pestanas[indice.coerceIn(0, pestanas.lastIndex)]
 
@@ -117,9 +117,11 @@ fun MainScreen(
                 Pestana.INVENTARIO -> InventarioScreen(
                     puedeEditar = u.rol == Rol.ENCARGADO_CRA,
                     onAbrirEquipo = onAbrirEquipo,
-                    onNuevoEquipo = onNuevoEquipo
+                    onNuevoEquipo = onNuevoEquipo,
+                    onAbrirStock = onAbrirStock
                 )
                 Pestana.REPORTES -> ReportesScreen(onAbrirEquipo = onAbrirEquipo)
+                Pestana.DOCENTES -> DocentesScreen()
             }
         }
     }

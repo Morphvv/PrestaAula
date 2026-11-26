@@ -12,6 +12,7 @@ import cl.duoc.prestaaula.data.remote.ErrorApi
 import cl.duoc.prestaaula.data.remote.LoginRequest
 import cl.duoc.prestaaula.data.remote.PrestamoDirectoRequest
 import cl.duoc.prestaaula.data.remote.ReservaRequest
+import cl.duoc.prestaaula.data.remote.StockRequest
 import cl.duoc.prestaaula.data.model.Condicion
 import cl.duoc.prestaaula.data.model.Equipo
 import cl.duoc.prestaaula.data.model.EstadoEquipo
@@ -20,6 +21,8 @@ import cl.duoc.prestaaula.data.model.HorarioDocente
 import cl.duoc.prestaaula.data.model.Prestamo
 import cl.duoc.prestaaula.data.model.Reserva
 import cl.duoc.prestaaula.data.model.Rol
+import cl.duoc.prestaaula.data.model.TIPOS_BASE
+import cl.duoc.prestaaula.data.model.TipoEquipo
 import cl.duoc.prestaaula.data.model.Usuario
 import com.google.gson.Gson
 import kotlinx.coroutines.CompletableDeferred
@@ -33,18 +36,8 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 
-// Error de validacion, su mensaje se le muestra tal cual al usuario
 class ReglaNegocio(mensaje: String) : Exception(mensaje)
 
-// El repositorio es la unica puerta de entrada a los datos y aqui estan las reglas del caso:
-// 1. No se puede reservar un equipo que ya esta reservado en el mismo bloque.
-// 2. Cada prestamo y devolucion cambia al instante el estado del equipo en el inventario.
-// 3. Cada devolucion queda registrada con el estado del equipo y el docente responsable.
-// Las operaciones que modifican varias tablas van dentro de withTransaction,
-// asi si algo falla a la mitad no queda nada guardado a medias.
-// Si recibe api, los cambios se envian al backend (que valida las mismas reglas)
-// y despues la base local se reemplaza con lo que tiene el servidor.
-// carpetaFotos es donde se guardan las fotos de las devoluciones cuando no hay backend
 class PrestaRepository(
     private val db: AppDatabase,
     private val api: ApiService? = null,
@@ -55,17 +48,15 @@ class PrestaRepository(
     private val equipoDao = db.equipoDao()
     private val reservaDao = db.reservaDao()
     private val prestamoDao = db.prestamoDao()
+    private val tipoDao = db.tipoEquipoDao()
 
-    // Sirve para que el login espere a que terminen de cargarse los datos demo
     private val listo = CompletableDeferred<Unit>()
 
     suspend fun inicializar() {
         try {
             if (api != null) {
-                // Si el servidor no responde se queda con lo ultimo que se guardo
                 runCatching { sincronizar() }
             } else {
-                // Solo la primera vez que se abre la app la base esta vacia y se llena con datos de prueba
                 if (usuarioDao.contar() == 0) poblarDatosDemo()
                 reservaDao.marcarNoRetiradas(Fechas.hoy().toString())
             }
@@ -74,13 +65,11 @@ class PrestaRepository(
         }
     }
 
-    // Backend
-
-    // Trae todo desde el backend y reemplaza la copia local, las pantallas se actualizan solas por los Flow
     suspend fun sincronizar() {
         val api = api ?: return
         val usuarios = llamar { api.listarUsuarios() }.orEmpty()
         val horarios = llamar { api.listarHorarios() }.orEmpty()
+        val tipos = llamar { api.listarTipos() }.orEmpty()
         val equipos = llamar { api.listarEquipos() }.orEmpty()
         val reservas = llamar { api.listarReservas() }.orEmpty()
         val prestamos = llamar { api.listarPrestamos() }.orEmpty()
@@ -89,17 +78,17 @@ class PrestaRepository(
             reservaDao.borrarTodas()
             usuarioDao.borrarHorarios()
             equipoDao.borrarTodos()
+            tipoDao.borrarTodos()
             usuarioDao.borrarTodos()
-            // El servidor no envia el PIN, en la copia local queda vacio
             usuarioDao.insertarTodos(usuarios.map { it.copy(pin = "") })
             usuarioDao.insertarHorarios(horarios)
+            tipoDao.insertarTodos(tipos)
             equipoDao.insertarTodos(equipos)
             reservaDao.insertarTodas(reservas)
             prestamoDao.insertarTodos(prestamos)
         }
     }
 
-    // Hace la llamada y convierte los errores del servidor en mensajes para el usuario
     private suspend fun <T> llamar(llamada: suspend () -> Response<T>): T? {
         val respuesta = try {
             llamada()
@@ -110,7 +99,6 @@ class PrestaRepository(
         return respuesta.body()
     }
 
-    // Envia un cambio al backend y despues actualiza la copia local
     private suspend fun <T> enviar(llamada: suspend (ApiService) -> Response<T>): T? {
         val api = checkNotNull(api)
         val resultado = llamar { llamada(api) }
@@ -123,8 +111,6 @@ class PrestaRepository(
         val error = runCatching { Gson().fromJson(cuerpo, ErrorApi::class.java) }.getOrNull()
         return error?.mensaje ?: "El servidor respondió con error ${respuesta.code()}"
     }
-
-    // Usuarios
 
     suspend fun login(correo: String, pin: String): Usuario? {
         listo.await()
@@ -144,17 +130,48 @@ class PrestaRepository(
 
     fun observarDocentes() = usuarioDao.observarDocentes()
 
-    // Busca en el horario del docente que curso tiene ese dia y bloque, para sugerirlo al reservar
     suspend fun cursoSegunHorario(docenteId: Long, fecha: LocalDate, bloque: Int): String? =
         usuarioDao.horarioDelDia(docenteId, fecha.dayOfWeek.value).firstOrNull { it.bloque == bloque }?.curso
 
-    // Inventario
+    suspend fun crearDocente(nombre: String, correo: String, pin: String): Result<Unit> = runCatching {
+        val docente = Usuario(nombre = nombre.trim(), correo = correo.trim().lowercase(), pin = pin.trim(), rol = Rol.DOCENTE)
+        if (docente.nombre.isEmpty()) throw ReglaNegocio("Indica el nombre del docente")
+        if (!Regex("[^@\\s]+@[^@\\s]+\\.[^@\\s]+").matches(docente.correo)) throw ReglaNegocio("Ingresa un correo válido")
+        if (!Regex("\\d{4,10}").matches(docente.pin)) throw ReglaNegocio("El PIN debe tener entre 4 y 10 dígitos")
+        if (api != null) {
+            enviar { it.crearDocente(docente) }
+            return@runCatching
+        }
+        db.withTransaction {
+            if (usuarioDao.existeCorreo(docente.correo))
+                throw ReglaNegocio("Ya existe un usuario con el correo ${docente.correo}")
+            usuarioDao.insertar(docente)
+        }
+    }
+
+    suspend fun eliminarDocente(id: Long): Result<Unit> = runCatching {
+        if (api != null) {
+            enviar { it.eliminarDocente(id) }
+            return@runCatching
+        }
+        db.withTransaction {
+            val u = usuarioDao.porId(id) ?: throw ReglaNegocio("Docente no encontrado")
+            if (u.rol != Rol.DOCENTE) throw ReglaNegocio("Solo se pueden quitar docentes")
+            if (prestamoDao.contarActivosDeDocente(id) > 0) throw ReglaNegocio("El docente tiene un préstamo sin devolver")
+            usuarioDao.borrarHorariosDe(id)
+            if (reservaDao.contarDeDocente(id) > 0 || prestamoDao.contarDeDocente(id) > 0) {
+                reservaDao.cancelarPendientesDeDocente(id)
+                usuarioDao.desactivar(id)
+            } else {
+                usuarioDao.eliminar(id)
+            }
+        }
+    }
 
     fun observarEquipos() = equipoDao.observarTodos()
     fun observarEquipo(id: Long) = equipoDao.observar(id)
     suspend fun obtenerEquipo(id: Long) = equipoDao.porId(id)
 
-    // Crea o edita un equipo validando los campos obligatorios
     suspend fun guardarEquipo(equipo: Equipo): Result<Long> = runCatching {
         val e = equipo.copy(
             codigoInterno = equipo.codigoInterno.trim().uppercase(),
@@ -171,7 +188,6 @@ class PrestaRepository(
             return@runCatching guardado?.id ?: e.id
         }
         db.withTransaction {
-            // El estado Prestado solo lo pone el sistema al registrar un prestamo, no se edita a mano
             val activo = if (e.id != 0L) prestamoDao.activoDeEquipo(e.id) else null
             if (activo != null && e.estado != EstadoEquipo.PRESTADO)
                 throw ReglaNegocio("El equipo tiene un préstamo activo. Registra primero la devolución.")
@@ -180,7 +196,6 @@ class PrestaRepository(
             if (e.id == 0L) equipoDao.insertar(e) else { equipoDao.actualizar(e); e.id }
         }
     }.recoverCatching { error ->
-        // El codigo interno es unico en la tabla, si se repite Room lanza esta excepcion
         if (error is SQLiteConstraintException)
             throw ReglaNegocio("Ya existe un equipo con el código ${equipo.codigoInterno.trim().uppercase()}")
         else throw error
@@ -200,7 +215,6 @@ class PrestaRepository(
         }
     }
 
-    // Solo se elimina un equipo sin historial, si ya se presto hay que darlo de baja
     suspend fun eliminarEquipo(id: Long): Result<Unit> = runCatching {
         if (api != null) {
             enviar { it.eliminarEquipo(id) }
@@ -213,7 +227,83 @@ class PrestaRepository(
         }
     }
 
-    // Reservas
+    fun observarTiposConStock() = tipoDao.observarConStock()
+
+    suspend fun crearTipo(nombre: String, prefijo: String): Result<Unit> = runCatching {
+        val tipo = TipoEquipo(nombre = nombre.trim(), prefijo = prefijo.trim().uppercase())
+        if (tipo.nombre.isEmpty()) throw ReglaNegocio("Indica el nombre del producto")
+        if (!Regex("[A-Z]{2,4}").matches(tipo.prefijo)) throw ReglaNegocio("El prefijo debe tener de 2 a 4 letras")
+        if (api != null) {
+            enviar { it.crearTipo(tipo) }
+            return@runCatching
+        }
+        db.withTransaction {
+            if (tipoDao.existeNombre(tipo.nombre)) throw ReglaNegocio("Ya existe el producto ${tipo.nombre}")
+            if (tipoDao.existePrefijo(tipo.prefijo)) throw ReglaNegocio("El prefijo ${tipo.prefijo} ya está en uso")
+            tipoDao.insertar(tipo)
+        }
+    }
+
+    suspend fun eliminarTipo(id: Long): Result<Unit> = runCatching {
+        if (api != null) {
+            enviar { it.eliminarTipo(id) }
+            return@runCatching
+        }
+        db.withTransaction {
+            val tipo = tipoDao.porId(id) ?: throw ReglaNegocio("Producto no encontrado")
+            if (equipoDao.contarDeTipo(tipo.nombre) > 0)
+                throw ReglaNegocio("Aún hay equipos de ${tipo.nombre}. Quita su stock primero.")
+            tipoDao.eliminar(id)
+        }
+    }
+
+    suspend fun agregarStock(tipo: String, cantidad: Int, marca: String, modelo: String): Result<Unit> = runCatching {
+        validarCantidad(cantidad)
+        if (marca.isBlank()) throw ReglaNegocio("Indica la marca")
+        if (api != null) {
+            enviar { it.agregarStock(StockRequest(tipo, cantidad, marca.trim(), modelo.trim())) }
+            return@runCatching
+        }
+        db.withTransaction {
+            val t = tipoDao.porNombre(tipo) ?: throw ReglaNegocio("Producto no encontrado")
+            val prefijo = "${t.prefijo}-"
+            val ultimo = equipoDao.codigosConPrefijo(prefijo)
+                .mapNotNull { it.removePrefix(prefijo).toIntOrNull() }
+                .maxOrNull() ?: 0
+            (1..cantidad).forEach { n ->
+                equipoDao.insertar(
+                    Equipo(
+                        codigoInterno = "%s%02d".format(prefijo, ultimo + n),
+                        tipo = t.nombre, marca = marca.trim(), modelo = modelo.trim()
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun quitarStock(tipo: String, cantidad: Int): Result<Unit> = runCatching {
+        validarCantidad(cantidad)
+        if (api != null) {
+            enviar { it.quitarStock(tipo, cantidad) }
+            return@runCatching
+        }
+        db.withTransaction {
+            val t = tipoDao.porNombre(tipo) ?: throw ReglaNegocio("Producto no encontrado")
+            val disponibles = equipoDao.disponiblesDeTipo(t.nombre)
+            if (disponibles.size < cantidad)
+                throw ReglaNegocio("Solo hay ${disponibles.size} unidades disponibles de ${t.nombre}")
+            disponibles.take(cantidad).forEach { e ->
+                if (reservaDao.contarDeEquipo(e.id) > 0 || prestamoDao.contarDeEquipo(e.id) > 0)
+                    equipoDao.cambiarEstado(e.id, EstadoEquipo.DE_BAJA)
+                else
+                    equipoDao.eliminar(e.id)
+            }
+        }
+    }
+
+    private fun validarCantidad(cantidad: Int) {
+        if (cantidad !in 1..50) throw ReglaNegocio("La cantidad debe estar entre 1 y 50")
+    }
 
     fun observarReservasActivas(fecha: LocalDate) = reservaDao.observarActivasPorFecha(fecha.toString())
 
@@ -222,7 +312,6 @@ class PrestaRepository(
 
     fun observarEntregasPendientes(fecha: LocalDate) = reservaDao.observarPendientesDelDia(fecha.toString())
 
-    // Regla principal del caso: reservar sin choques de horario
     suspend fun reservar(
         equipoId: Long, docenteId: Long, curso: String, fecha: LocalDate, inicio: Int, fin: Int
     ): Result<Long> = runCatching {
@@ -241,8 +330,6 @@ class PrestaRepository(
             return@runCatching reserva?.id ?: 0L
         }
 
-        // La revision del choque y el insert van en la misma transaccion,
-        // asi dos docentes no pueden quedarse con el mismo equipo y bloque
         db.withTransaction {
             val equipo = equipoDao.porId(equipoId) ?: throw ReglaNegocio("Equipo no encontrado")
             if (equipo.estado in setOf(EstadoEquipo.MANTENCION, EstadoEquipo.EXTRAVIADO, EstadoEquipo.DE_BAJA))
@@ -271,13 +358,10 @@ class PrestaRepository(
         }
     }
 
-    // Prestamos
-
     fun observarPrestamosActivos() = prestamoDao.observarActivos()
     fun observarPrestamosDocente(docenteId: Long) = prestamoDao.observarDeDocente(docenteId)
     fun observarHistorialEquipo(equipoId: Long) = prestamoDao.observarHistorialEquipo(equipoId)
 
-    // El encargado CRA entrega un equipo que el docente habia reservado
     suspend fun entregarReserva(
         reservaId: Long, condicion: Condicion, observaciones: String, encargadoId: Long
     ): Result<Unit> = runCatching {
@@ -295,7 +379,6 @@ class PrestaRepository(
         }
     }
 
-    // Prestamo sin reserva previa: se crea la reserva del dia y el equipo se entrega de inmediato
     suspend fun prestamoDirecto(
         equipoId: Long, docenteId: Long, curso: String, hastaBloque: Int,
         condicion: Condicion, observaciones: String, encargadoId: Long
@@ -315,7 +398,6 @@ class PrestaRepository(
         val fin = maxOf(hastaBloque, inicio)
         db.withTransaction {
             val e = equipoDao.porId(equipoId) ?: throw ReglaNegocio("Equipo no encontrado")
-            // Tambien se revisa el choque, para no pasar a llevar la reserva de otro docente
             if (reservaDao.contarChoques(equipoId, hoy, inicio, fin) > 0)
                 throw ReglaNegocio("${e.codigoInterno} tiene una reserva en ese horario. Si es de este docente, entrégalo desde «Entregas de hoy».")
             val reservaId = reservaDao.insertar(
@@ -328,8 +410,6 @@ class PrestaRepository(
         }
     }
 
-    // El encargado CRA recibe el equipo y registra en que estado volvio
-    // La foto es opcional, queda como respaldo del estado en que volvio el equipo
     suspend fun recibirDevolucion(
         prestamoId: Long, condicion: Condicion, observaciones: String, encargadoId: Long, foto: File? = null
     ): Result<Unit> = runCatching {
@@ -337,7 +417,6 @@ class PrestaRepository(
         val servidor = api
         if (servidor != null) {
             llamar { servidor.recibirDevolucion(prestamoId, DevolucionRequest(condicion, observaciones.trim(), encargadoId)) }
-            // La foto se sube despues, porque el backend solo la acepta si la devolucion ya esta registrada
             val errorFoto = foto?.let { archivo ->
                 runCatching { llamar { servidor.subirFotoDevolucion(prestamoId, parteFoto(archivo)) } }.exceptionOrNull()
             }
@@ -357,7 +436,6 @@ class PrestaRepository(
                     fotoDevolucion = foto?.let { guardarFotoLocal(p.id, it) }
                 )
             )
-            // Segun como vuelve el equipo se actualiza el inventario automaticamente
             val nuevoEstado = when (condicion) {
                 Condicion.BUENO, Condicion.CON_OBSERVACIONES -> EstadoEquipo.DISPONIBLE
                 Condicion.DANADO, Condicion.INCOMPLETO -> EstadoEquipo.MANTENCION
@@ -369,7 +447,6 @@ class PrestaRepository(
         }
     }
 
-    // El docente confirma que recibio el equipo y queda como responsable
     suspend fun confirmarRetiro(prestamoId: Long, docenteId: Long): Result<Unit> = runCatching {
         if (api != null) {
             enviar { it.confirmarRetiro(prestamoId, docenteId) }
@@ -379,7 +456,6 @@ class PrestaRepository(
         prestamoDao.actualizar(p.copy(retiroConfirmado = true))
     }
 
-    // El docente avisa que dejo el equipo en el CRA, pero el prestamo se cierra recien cuando el encargado lo revisa
     suspend fun avisarDevolucion(prestamoId: Long, docenteId: Long): Result<Unit> = runCatching {
         if (api != null) {
             enviar { it.avisarDevolucion(prestamoId, docenteId) }
@@ -396,7 +472,6 @@ class PrestaRepository(
         return p
     }
 
-    // Registra la salida del equipo y lo deja como Prestado, solo si estaba disponible
     private suspend fun registrarSalida(
         e: Equipo, docenteId: Long, curso: String, reservaId: Long?,
         condicion: Condicion, observaciones: String, encargadoId: Long
@@ -419,7 +494,6 @@ class PrestaRepository(
     private fun parteFoto(archivo: File): MultipartBody.Part =
         MultipartBody.Part.createFormData("foto", archivo.name, archivo.asRequestBody("image/jpeg".toMediaType()))
 
-    // Sin backend la foto se copia a la carpeta de la app, porque el archivo de la camara es temporal
     private fun guardarFotoLocal(prestamoId: Long, foto: File): String? {
         val carpeta = carpetaFotos ?: return null
         carpeta.mkdirs()
@@ -428,13 +502,10 @@ class PrestaRepository(
         return destino.absolutePath
     }
 
-    // Si el equipo no esta en buen estado hay que describir que tiene
     private fun validarObservaciones(condicion: Condicion, observaciones: String) {
         if (condicion != Condicion.BUENO && observaciones.isBlank())
             throw ReglaNegocio("Describe el estado del equipo en las observaciones")
     }
-
-    // Reportes
 
     fun contarPrestamos(desde: Long) = prestamoDao.contarDesde(desde)
     fun usoPorTipo(desde: Long) = prestamoDao.usoPorTipo(desde)
@@ -442,8 +513,8 @@ class PrestaRepository(
     fun equiposConIncidencias(desde: Long) = prestamoDao.equiposConIncidencias(desde)
     fun ultimasIncidencias(desde: Long) = prestamoDao.observarIncidencias(desde)
 
-    // Datos de prueba para la demo: usuarios de cada rol, horarios, equipos e historial con incidencias
     private suspend fun poblarDatosDemo() = db.withTransaction {
+        tipoDao.insertarTodos(TIPOS_BASE)
         val cra = usuarioDao.insertar(Usuario(nombre = "Patricia Rojas", correo = "cra@marcelapaz.cl", pin = "1234", rol = Rol.ENCARGADO_CRA))
         val maria = usuarioDao.insertar(Usuario(nombre = "María Fuentes", correo = "mfuentes@marcelapaz.cl", pin = "1111", rol = Rol.DOCENTE))
         val carlos = usuarioDao.insertar(Usuario(nombre = "Carlos Silva", correo = "csilva@marcelapaz.cl", pin = "2222", rol = Rol.DOCENTE))
@@ -451,7 +522,6 @@ class PrestaRepository(
         usuarioDao.insertar(Usuario(nombre = "Jorge Contreras", correo = "utp@marcelapaz.cl", pin = "5555", rol = Rol.JEFE_UTP))
         usuarioDao.insertar(Usuario(nombre = "Lorena Vega", correo = "admin@marcelapaz.cl", pin = "6666", rol = Rol.ADMINISTRACION))
 
-        // Mismo horario de lunes a viernes para cada docente
         fun horario(docente: Long, bloques: IntRange, curso: String, asignatura: String) =
             (1..5).flatMap { dia -> bloques.map { b -> HorarioDocente(docenteId = docente, diaSemana = dia, bloque = b, curso = curso, asignatura = asignatura) } }
         usuarioDao.insertarHorarios(
@@ -460,7 +530,6 @@ class PrestaRepository(
                 horario(andrea, 3..4, "Kínder A", "Párvulo") + horario(andrea, 7..8, "1° Básico A", "Matemática")
         )
 
-        // Genera equipos con codigo correlativo, por ejemplo NB-01, NB-02...
         fun lote(prefijo: String, cantidad: Int, tipo: String, marca: String, modelo: String) =
             (1..cantidad).map { n -> Equipo(codigoInterno = "%s-%02d".format(prefijo, n), tipo = tipo, marca = marca, modelo = modelo) }
         val ids = mutableMapOf<String, Long>()
@@ -471,7 +540,6 @@ class PrestaRepository(
             lote("PA", 2, "Parlante", "JBL", "Flip 6")
             ).forEach { ids[it.codigoInterno] = equipoDao.insertar(it) }
 
-        // Prestamos ya cerrados de dias anteriores, asi los reportes tienen datos desde el inicio
         val hoy = Fechas.hoy()
         suspend fun historico(codigo: String, docente: Long, curso: String, diasAtras: Long, condicion: Condicion, obs: String = "") {
             val retiro = Fechas.millis(hoy.minusDays(diasAtras), LocalTime.of(8, 5))
@@ -497,12 +565,10 @@ class PrestaRepository(
         historico("PR-03", carlos, "2° Medio A", 2, Condicion.BUENO)
         equipoDao.cambiarEstado(ids.getValue("NB-03"), EstadoEquipo.MANTENCION)
 
-        // Reservas para hoy y mañana
         reservaDao.insertar(Reserva(equipoId = ids.getValue("PR-01"), docenteId = carlos, curso = "3° Medio B", fecha = hoy.toString(), bloqueInicio = 5, bloqueFin = 6))
         reservaDao.insertar(Reserva(equipoId = ids.getValue("TB-02"), docenteId = andrea, curso = "1° Básico A", fecha = hoy.toString(), bloqueInicio = 7, bloqueFin = 8))
         reservaDao.insertar(Reserva(equipoId = ids.getValue("NB-01"), docenteId = maria, curso = "8° Básico B", fecha = hoy.plusDays(1).toString(), bloqueInicio = 3, bloqueFin = 4))
 
-        // Un prestamo que sigue en curso para mostrar en la pestaña del CRA
         val reservaHd = reservaDao.insertar(Reserva(equipoId = ids.getValue("HD-02"), docenteId = maria, curso = "7° Básico A", fecha = hoy.toString(), bloqueInicio = 1, bloqueFin = 2, estado = EstadoReserva.RETIRADA))
         prestamoDao.insertar(
             Prestamo(

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -64,7 +65,6 @@ import cl.duoc.prestaaula.data.Fotos
 import cl.duoc.prestaaula.data.model.Equipo
 import cl.duoc.prestaaula.data.model.EstadoEquipo
 import cl.duoc.prestaaula.data.model.PrestamoDetalle
-import cl.duoc.prestaaula.data.model.TIPOS_EQUIPO
 import cl.duoc.prestaaula.ui.components.EstadoVacio
 import cl.duoc.prestaaula.ui.components.Etiqueta
 import cl.duoc.prestaaula.ui.components.IconoTipo
@@ -75,12 +75,12 @@ import cl.duoc.prestaaula.viewmodel.EquipoDetalleViewModel
 import cl.duoc.prestaaula.viewmodel.EquipoFormViewModel
 import cl.duoc.prestaaula.viewmodel.InventarioViewModel
 
-// Lista del inventario con buscador y filtros por estado
 @Composable
 fun InventarioScreen(
     puedeEditar: Boolean,
     onAbrirEquipo: (Long) -> Unit,
     onNuevoEquipo: () -> Unit,
+    onAbrirStock: () -> Unit,
     vm: InventarioViewModel = viewModel(factory = AppViewModelProvider.Factory)
 ) {
     val equipos by vm.equipos.collectAsStateWithLifecycle()
@@ -94,6 +94,15 @@ fun InventarioScreen(
             contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (puedeEditar) {
+                item {
+                    OutlinedButton(onClick = onAbrirStock, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Filled.Inventory, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Productos y stock")
+                    }
+                }
+            }
             item {
                 OutlinedTextField(
                     value = busqueda,
@@ -119,7 +128,6 @@ fun InventarioScreen(
             if (equipos.isEmpty()) item { EstadoVacio("No se encontraron equipos") }
             items(equipos, key = { it.id }) { e -> TarjetaEquipo(e) { onAbrirEquipo(e.id) } }
         }
-        // Solo el encargado CRA puede agregar equipos
         if (puedeEditar) {
             FloatingActionButton(onClick = onNuevoEquipo, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
                 Icon(Icons.Filled.Add, contentDescription = "Agregar equipo")
@@ -143,7 +151,6 @@ private fun TarjetaEquipo(e: Equipo, onClick: () -> Unit) {
     }
 }
 
-// Detalle del equipo: datos, responsable actual o ultimo, y su historial completo de prestamos
 @Composable
 fun EquipoDetalleScreen(
     onVolver: () -> Unit,
@@ -175,7 +182,6 @@ fun EquipoDetalleScreen(
         if (e == null) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
-            // El historial viene ordenado del mas reciente al mas antiguo
             val activo = historial.firstOrNull { it.prestamo.devolucion == null }
             val ultimo = historial.firstOrNull()
             LazyColumn(
@@ -199,7 +205,6 @@ fun EquipoDetalleScreen(
                         }
                     }
                 }
-                // Tarjeta que responde quien es el responsable del equipo
                 item {
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -223,7 +228,6 @@ fun EquipoDetalleScreen(
                         }
                     }
                 }
-                // Acciones del encargado, cambian segun el estado actual del equipo
                 if (vm.puedeGestionar) {
                     item {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -242,7 +246,6 @@ fun EquipoDetalleScreen(
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
-                            // Solo se puede eliminar si nunca se ha prestado, si no se da de baja
                             if (historial.isEmpty() && e.estado != EstadoEquipo.PRESTADO) {
                                 TextButton(onClick = { confirmarEliminar = true }) { Text("Eliminar") }
                             }
@@ -295,7 +298,6 @@ private fun TarjetaHistorial(d: PrestamoDetalle) {
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 Text("Obs. devolución: ${p.observacionesDevolucion}", style = MaterialTheme.typography.bodySmall)
             }
-            // Foto que tomo el encargado CRA al recibir el equipo
             Fotos.de(p)?.let { foto ->
                 AsyncImage(
                     model = foto,
@@ -308,7 +310,6 @@ private fun TarjetaHistorial(d: PrestamoDetalle) {
     }
 }
 
-// Formulario para agregar un equipo nuevo o editar uno existente
 @Composable
 fun EquipoFormScreen(
     onVolver: () -> Unit,
@@ -342,9 +343,9 @@ fun EquipoFormScreen(
                 value = vm.tipo, onValueChange = { vm.tipo = it },
                 label = { Text("Tipo de equipo") }, singleLine = true, modifier = Modifier.fillMaxWidth()
             )
-            // Chips con tipos sugeridos para no tener que escribirlos
+            val tipos by vm.tipos.collectAsStateWithLifecycle()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TIPOS_EQUIPO.forEach { t -> SuggestionChip(onClick = { vm.tipo = t }, label = { Text(t) }) }
+                tipos.forEach { t -> SuggestionChip(onClick = { vm.tipo = t }, label = { Text(t) }) }
             }
             OutlinedTextField(
                 value = vm.marca, onValueChange = { vm.marca = it },
@@ -355,7 +356,6 @@ fun EquipoFormScreen(
                 label = { Text("Modelo (opcional)") }, singleLine = true, modifier = Modifier.fillMaxWidth()
             )
             Text("Estado", style = MaterialTheme.typography.labelLarge)
-            // Prestado no aparece como opcion porque lo maneja el sistema
             if (vm.estado == EstadoEquipo.PRESTADO) {
                 Text(
                     "El equipo está prestado; su estado cambiará al registrar la devolución.",

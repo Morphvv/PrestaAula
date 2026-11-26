@@ -14,12 +14,10 @@ class LoginViewModel(private val repo: PrestaRepository, private val sesion: Ses
     var cargando by mutableStateOf(false)
         private set
 
-    // Busca el usuario en la base, si existe inicia la sesion y navega a la pantalla principal
     fun ingresar(alIngresar: () -> Unit) {
         if (cargando) return
         cargando = true
         viewModelScope.launch {
-            // Con backend el login puede fallar por conexion, por eso va dentro de runCatching
             runCatching { repo.login(correo, pin) }
                 .onSuccess { usuario ->
                     if (usuario == null) {

@@ -49,7 +49,6 @@ import cl.duoc.prestaaula.viewmodel.DisponibilidadViewModel
 import cl.duoc.prestaaula.viewmodel.FilaDisponibilidad
 import java.time.LocalDate
 
-// Pantalla donde se consulta que equipos estan libres en una fecha y bloque, y el docente reserva
 @Composable
 fun DisponibilidadScreen(vm: DisponibilidadViewModel = viewModel(factory = AppViewModelProvider.Factory)) {
     val usuario by vm.usuario.collectAsStateWithLifecycle()
@@ -59,7 +58,6 @@ fun DisponibilidadScreen(vm: DisponibilidadViewModel = viewModel(factory = AppVi
     val tipos by vm.tipos.collectAsStateWithLifecycle()
     val filas by vm.filas.collectAsStateWithLifecycle()
     var aReservar by remember { mutableStateOf<Equipo?>(null) }
-    // Solo el docente ve el boton Reservar, los otros roles solo consultan
     val esDocente = usuario?.rol == Rol.DOCENTE
 
     LazyColumn(
@@ -151,7 +149,6 @@ private fun DialogoReserva(
 ) {
     var curso by remember { mutableStateOf("") }
     var sugerido by remember { mutableStateOf(false) }
-    // Al abrir el dialogo se rellena el curso con el que tiene el docente en su horario
     LaunchedEffect(equipo.id) {
         val s = sugerir()
         if (curso.isBlank() && s.isNotBlank()) { curso = s; sugerido = true }

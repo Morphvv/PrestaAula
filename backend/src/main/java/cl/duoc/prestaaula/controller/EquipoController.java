@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import cl.duoc.prestaaula.dto.StockRequest;
 import cl.duoc.prestaaula.model.Equipo;
 import cl.duoc.prestaaula.model.EstadoEquipo;
 import cl.duoc.prestaaula.service.EquipoService;
@@ -40,6 +41,17 @@ public class EquipoController {
     public ResponseEntity<Equipo> crearEquipo(@RequestBody Equipo equipo) {
         Equipo nuevo = equipoService.crearEquipo(equipo);
         return ResponseEntity.created(URI.create("/api/v1/equipos/" + nuevo.getId())).body(nuevo);
+    }
+
+    @PostMapping("/stock")
+    public ResponseEntity<List<Equipo>> agregarStock(@RequestBody StockRequest datos) {
+        return ResponseEntity.ok(equipoService.agregarStock(datos));
+    }
+
+    @DeleteMapping("/stock")
+    public ResponseEntity<Void> quitarStock(@RequestParam String tipo, @RequestParam Integer cantidad) {
+        equipoService.quitarStock(tipo, cantidad);
+        return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/{id}")

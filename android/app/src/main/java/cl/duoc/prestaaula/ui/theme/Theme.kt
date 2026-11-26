@@ -29,13 +29,11 @@ private val Oscuro = darkColorScheme(
     tertiary = Color(0xFFFFB866)
 )
 
-// Usa el tema claro u oscuro segun la configuracion del celular
 @Composable
 fun PrestaAulaTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Oscuro else Claro, content = content)
 }
 
-// Colores de las etiquetas segun el estado, verde es bueno y rojo es problema
 object ColoresEstado {
     val verde = Color(0xFF2E7D32)
     val azul = Color(0xFF1565C0)

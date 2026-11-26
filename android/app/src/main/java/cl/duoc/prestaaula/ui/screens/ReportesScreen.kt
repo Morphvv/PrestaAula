@@ -43,7 +43,6 @@ import cl.duoc.prestaaula.viewmodel.AppViewModelProvider
 import cl.duoc.prestaaula.viewmodel.Periodo
 import cl.duoc.prestaaula.viewmodel.ReportesViewModel
 
-// Pantalla de reportes: estado del inventario, atrasos, uso de recursos e incidencias
 @Composable
 fun ReportesScreen(
     onAbrirEquipo: (Long) -> Unit,
@@ -77,7 +76,6 @@ fun ReportesScreen(
                 Indicador("Extraviados", inventario[EstadoEquipo.EXTRAVIADO] ?: 0, ColoresEstado.rojo, Modifier.weight(1f))
             }
         }
-        // Solo aparece si hay equipos que no se devolvieron a tiempo
         if (atrasados.isNotEmpty()) {
             item {
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
@@ -131,7 +129,6 @@ fun ReportesScreen(
             }
         }
 
-        // Cada incidencia muestra el docente que tenia el equipo, asi queda claro quien es responsable
         item { TituloSeccion("Últimas incidencias y su responsable") }
         if (ultimas.isEmpty()) item { EstadoVacio("Sin incidencias registradas") }
         items(ultimas, key = { it.prestamo.id }) { d ->
@@ -162,7 +159,6 @@ private fun Indicador(titulo: String, valor: Int, color: Color, modifier: Modifi
     }
 }
 
-// Grafico de barras simple hecho con LinearProgressIndicator, la barra mas larga es el maximo
 @Composable
 private fun Ranking(titulo: String, datos: List<Conteo>) {
     val maximo = (datos.maxOfOrNull { it.total } ?: 1).coerceAtLeast(1)

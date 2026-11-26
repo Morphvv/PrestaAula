@@ -9,11 +9,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 
-// ViewModel de las pestañas Mis reservas y Mis prestamos del docente
 @OptIn(ExperimentalCoroutinesApi::class)
 class DocenteViewModel(private val repo: PrestaRepository, private val sesion: Sesion) : BaseViewModel() {
 
-    // Si cambia el usuario conectado, las listas se vuelven a consultar con su id
     val reservas: StateFlow<List<ReservaDetalle>> = sesion.usuario
         .flatMapLatest { u -> if (u == null) flowOf(emptyList()) else repo.observarReservasDocente(u.id) }
         .estado(emptyList())

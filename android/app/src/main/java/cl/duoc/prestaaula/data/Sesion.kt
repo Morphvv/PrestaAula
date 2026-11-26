@@ -8,7 +8,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-// Guarda quien inicio sesion, las pantallas lo observan para saber que mostrar segun el rol
 class Sesion {
     private val _usuario = MutableStateFlow<Usuario?>(null)
     val usuario: StateFlow<Usuario?> = _usuario.asStateFlow()
@@ -18,7 +17,6 @@ class Sesion {
     fun cerrar() { _usuario.value = null }
 }
 
-// Canal de mensajes que MainActivity muestra como Snackbar (exito o error)
 object Avisos {
     private val _flujo = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val flujo: SharedFlow<String> = _flujo.asSharedFlow()

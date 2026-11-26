@@ -11,7 +11,9 @@ import cl.duoc.prestaaula.model.Usuario;
 @Repository
 public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
 
-    Optional<Usuario> findByCorreoIgnoreCaseAndPin(String correo, String pin);
+    Optional<Usuario> findByCorreoIgnoreCaseAndPinAndActivoTrue(String correo, String pin);
 
     List<Usuario> findAllByOrderByNombreAsc();
+
+    boolean existsByCorreoIgnoreCase(String correo);
 }

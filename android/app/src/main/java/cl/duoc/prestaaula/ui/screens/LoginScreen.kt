@@ -40,7 +40,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import cl.duoc.prestaaula.viewmodel.AppViewModelProvider
 import cl.duoc.prestaaula.viewmodel.LoginViewModel
 
-// Usuarios de prueba que aparecen abajo del login para la demo
 private val usuariosDemo = listOf(
     Triple("Encargado CRA", "cra@marcelapaz.cl", "1234"),
     Triple("Docente · María Fuentes", "mfuentes@marcelapaz.cl", "1111"),
@@ -86,7 +85,6 @@ fun LoginScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth()
             )
-            // El PIN solo acepta numeros y maximo 6 digitos
             OutlinedTextField(
                 value = vm.pin,
                 onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) vm.pin = it },

@@ -21,16 +21,15 @@ import cl.duoc.prestaaula.model.HorarioDocente;
 import cl.duoc.prestaaula.model.Prestamo;
 import cl.duoc.prestaaula.model.Reserva;
 import cl.duoc.prestaaula.model.Rol;
+import cl.duoc.prestaaula.model.TipoEquipo;
 import cl.duoc.prestaaula.model.Usuario;
 import cl.duoc.prestaaula.repository.EquipoRepository;
 import cl.duoc.prestaaula.repository.HorarioDocenteRepository;
 import cl.duoc.prestaaula.repository.PrestamoRepository;
 import cl.duoc.prestaaula.repository.ReservaRepository;
+import cl.duoc.prestaaula.repository.TipoEquipoRepository;
 import cl.duoc.prestaaula.repository.UsuarioRepository;
 
-// Al arrancar, si la BD no tiene usuarios, carga los mismos datos de prueba que traia la app.
-// Si ya hay datos no hace nada, asi no duplica ni pisa cambios.
-// Se apaga con prestaaula.carga-inicial=false (los tests lo usan).
 @Component
 @ConditionalOnProperty(name = "prestaaula.carga-inicial", havingValue = "true", matchIfMissing = true)
 public class CargaInicial implements CommandLineRunner {
@@ -42,6 +41,7 @@ public class CargaInicial implements CommandLineRunner {
     private final EquipoRepository equipoRepository;
     private final ReservaRepository reservaRepository;
     private final PrestamoRepository prestamoRepository;
+    private final TipoEquipoRepository tipoEquipoRepository;
     private final Clock reloj;
 
     private final Map<String, Equipo> equipos = new HashMap<>();
@@ -49,18 +49,27 @@ public class CargaInicial implements CommandLineRunner {
 
     public CargaInicial(UsuarioRepository usuarioRepository, HorarioDocenteRepository horarioRepository,
             EquipoRepository equipoRepository, ReservaRepository reservaRepository, PrestamoRepository prestamoRepository,
-            Clock reloj) {
+            TipoEquipoRepository tipoEquipoRepository, Clock reloj) {
         this.usuarioRepository = usuarioRepository;
         this.horarioRepository = horarioRepository;
         this.equipoRepository = equipoRepository;
         this.reservaRepository = reservaRepository;
         this.prestamoRepository = prestamoRepository;
+        this.tipoEquipoRepository = tipoEquipoRepository;
         this.reloj = reloj;
     }
 
     @Override
     @Transactional
     public void run(String... args) {
+        if (tipoEquipoRepository.count() == 0) {
+            tipo("Notebook", "NB");
+            tipo("Tablet", "TB");
+            tipo("Proyector", "PR");
+            tipo("Cable HDMI", "HD");
+            tipo("Parlante", "PA");
+            tipo("Cámara documental", "CD");
+        }
         if (usuarioRepository.count() > 0) return;
 
         cra = usuario("Patricia Rojas", "cra@marcelapaz.cl", "1234", Rol.ENCARGADO_CRA);
@@ -83,7 +92,6 @@ public class CargaInicial implements CommandLineRunner {
         lote("HD", 6, "Cable HDMI", "Genérico", "3 metros");
         lote("PA", 2, "Parlante", "JBL", "Flip 6");
 
-        // Prestamos ya cerrados de dias anteriores, asi los reportes tienen datos desde el inicio
         LocalDate hoy = LocalDate.now(reloj);
         historico("NB-01", maria, "7° Básico A", 20, Condicion.BUENO, "");
         historico("NB-03", carlos, "2° Medio A", 18, Condicion.DANADO, "Bisagra izquierda suelta");
@@ -99,12 +107,10 @@ public class CargaInicial implements CommandLineRunner {
         historico("PR-03", carlos, "2° Medio A", 2, Condicion.BUENO, "");
         cambiarEstado("NB-03", EstadoEquipo.MANTENCION);
 
-        // Reservas para hoy y mañana
         reserva("PR-01", carlos, "3° Medio B", hoy, 5, 6, EstadoReserva.PENDIENTE);
         reserva("TB-02", andrea, "1° Básico A", hoy, 7, 8, EstadoReserva.PENDIENTE);
         reserva("NB-01", maria, "8° Básico B", hoy.plusDays(1), 3, 4, EstadoReserva.PENDIENTE);
 
-        // Un prestamo que sigue en curso para mostrar en la pestaña del CRA
         Reserva reservaHd = reserva("HD-02", maria, "7° Básico A", hoy, 1, 2, EstadoReserva.RETIRADA);
         Prestamo enCurso = new Prestamo();
         enCurso.setEquipoId(equipos.get("HD-02").getId());
@@ -119,11 +125,14 @@ public class CargaInicial implements CommandLineRunner {
         log.info("Carga inicial: {} usuarios, {} equipos", usuarioRepository.count(), equipoRepository.count());
     }
 
+    private void tipo(String nombre, String prefijo) {
+        tipoEquipoRepository.save(new TipoEquipo(null, nombre, prefijo));
+    }
+
     private Long usuario(String nombre, String correo, String pin, Rol rol) {
         return usuarioRepository.save(new Usuario(null, nombre, correo, pin, rol)).getId();
     }
 
-    // Mismo horario de lunes a viernes
     private void horario(Long docente, int desde, int hasta, String curso, String asignatura) {
         for (int dia = 1; dia <= 5; dia++) {
             for (int bloque = desde; bloque <= hasta; bloque++) {
@@ -132,7 +141,6 @@ public class CargaInicial implements CommandLineRunner {
         }
     }
 
-    // Genera equipos con codigo correlativo, por ejemplo NB-01, NB-02...
     private void lote(String prefijo, int cantidad, String tipo, String marca, String modelo) {
         for (int n = 1; n <= cantidad; n++) {
             String codigo = String.format("%s-%02d", prefijo, n);

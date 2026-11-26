@@ -24,7 +24,6 @@ public class HorarioDocente {
     @Column(nullable = false)
     private Long docenteId;
 
-    // 1 es lunes y 5 es viernes
     @Column(nullable = false)
     private Integer diaSemana;
 

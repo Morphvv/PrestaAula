@@ -16,7 +16,6 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
-// Todas las respuestas de error llevan el campo "mensaje", la app lo muestra tal cual
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -42,8 +41,6 @@ public class GlobalExceptionHandler {
         return construir(HttpStatus.BAD_REQUEST, "Adjunta la foto del equipo");
     }
 
-    // Cualquier otro error queda en la consola del backend y la app muestra un mensaje claro.
-    // Los errores propios de Spring (ruta inexistente, parametro faltante) mantienen su codigo.
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> manejarInesperado(Exception ex) {
         if (ex instanceof ErrorResponse error) {

@@ -2,7 +2,6 @@ package cl.duoc.prestaaula.util;
 
 import java.time.LocalTime;
 
-// Bloques de clase del colegio, son los mismos que usa la app
 public final class Horario {
 
     private static final LocalTime[] INICIOS = {
@@ -32,7 +31,6 @@ public final class Horario {
         return TERMINOS[bloque - 1];
     }
 
-    // Bloque en curso o el siguiente, null si ya termino la jornada
     public static Integer bloqueActual(LocalTime ahora) {
         for (int i = 0; i < TERMINOS.length; i++) {
             if (ahora.isBefore(TERMINOS[i])) return i + 1;

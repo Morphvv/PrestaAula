@@ -12,7 +12,6 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-// Las fechas van en milisegundos, igual que en la app
 @Entity
 @Table(name = "prestamos")
 @Data
@@ -64,7 +63,6 @@ public class Prestamo {
 
     private Long devolucionAvisada;
 
-    // Nombre del archivo de la foto tomada al recibir el equipo
     @Column(length = 100)
     private String fotoDevolucion;
 }

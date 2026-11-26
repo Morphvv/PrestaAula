@@ -45,7 +45,6 @@ fun crearPrestamoDetalle(prestamo: Prestamo = crearPrestamo(), fecha: LocalDate?
         nombreDocente = "María Fuentes", fechaReserva = fecha?.toString(), bloqueFinReserva = bloqueFin
     )
 
-// Guarda los mensajes que los ViewModels muestran en el Snackbar
 @OptIn(ExperimentalCoroutinesApi::class)
 fun TestScope.escucharAvisos(): MutableList<String> {
     val avisos = mutableListOf<String>()

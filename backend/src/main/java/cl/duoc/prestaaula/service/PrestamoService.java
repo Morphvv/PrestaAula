@@ -53,7 +53,6 @@ public class PrestamoService {
         return prestamoRepository.findAll();
     }
 
-    // El encargado CRA entrega un equipo que el docente habia reservado
     @Transactional
     public Prestamo entregarReserva(EntregaRequest datos) {
         validarObservaciones(datos.getCondicion(), datos.getObservaciones());
@@ -68,7 +67,6 @@ public class PrestamoService {
         return prestamo;
     }
 
-    // Prestamo sin reserva previa: se crea la reserva del dia y el equipo se entrega de inmediato
     @Transactional
     public Prestamo prestamoDirecto(PrestamoDirectoRequest datos) {
         String curso = datos.getCurso() == null ? "" : datos.getCurso().trim();
@@ -83,7 +81,6 @@ public class PrestamoService {
         int fin = Math.max(hasta, inicio);
 
         Equipo equipo = buscarEquipo(datos.getEquipoId());
-        // Tambien se revisa el choque, para no pasar a llevar la reserva de otro docente
         if (reservaRepository.contarChoques(equipo.getId(), hoy, inicio, fin) > 0)
             throw ApiException.conflicto(equipo.getCodigoInterno()
                     + " tiene una reserva en ese horario. Si es de este docente, entrégalo desde «Entregas de hoy».");
@@ -93,7 +90,6 @@ public class PrestamoService {
                 datos.getCondicion(), datos.getObservaciones(), datos.getEncargadoId());
     }
 
-    // El encargado CRA recibe el equipo y registra en que estado volvio
     @Transactional
     public Prestamo recibirDevolucion(Long id, DevolucionRequest datos) {
         validarObservaciones(datos.getCondicion(), datos.getObservaciones());
@@ -104,7 +100,6 @@ public class PrestamoService {
         prestamo.setObservacionesDevolucion(texto(datos.getObservaciones()));
         prestamo.setRecibidoPorId(datos.getEncargadoId());
 
-        // Segun como vuelve el equipo se actualiza el inventario automaticamente
         EstadoEquipo nuevoEstado = switch (datos.getCondicion()) {
             case BUENO, CON_OBSERVACIONES -> EstadoEquipo.DISPONIBLE;
             case DANADO, INCOMPLETO -> EstadoEquipo.MANTENCION;
@@ -122,7 +117,6 @@ public class PrestamoService {
         return prestamoRepository.save(prestamo);
     }
 
-    // Foto que toma el encargado CRA al recibir el equipo, sirve de respaldo si vuelve con daño
     @Transactional
     public Prestamo guardarFotoDevolucion(Long id, MultipartFile foto) {
         Prestamo prestamo = buscarPrestamo(id);
@@ -142,7 +136,6 @@ public class PrestamoService {
         return archivoFotoService.tipoDe(buscarPrestamo(id).getFotoDevolucion());
     }
 
-    // El docente confirma que recibio el equipo y queda como responsable
     @Transactional
     public Prestamo confirmarRetiro(Long id, Long docenteId) {
         Prestamo prestamo = prestamoPropio(id, docenteId);
@@ -150,7 +143,6 @@ public class PrestamoService {
         return prestamoRepository.save(prestamo);
     }
 
-    // El docente avisa que dejo el equipo, el prestamo se cierra recien cuando el encargado lo revisa
     @Transactional
     public Prestamo avisarDevolucion(Long id, Long docenteId) {
         Prestamo prestamo = prestamoPropio(id, docenteId);
@@ -160,7 +152,6 @@ public class PrestamoService {
         return prestamoRepository.save(prestamo);
     }
 
-    // Registra la salida del equipo y lo deja como Prestado, solo si estaba disponible
     private Prestamo registrarSalida(Equipo equipo, Long docenteId, String curso, Long reservaId,
             Condicion condicion, String observaciones, Long encargadoId) {
         if (equipo.getEstado() == EstadoEquipo.PRESTADO)
@@ -183,7 +174,6 @@ public class PrestamoService {
         return prestamoRepository.save(prestamo);
     }
 
-    // Si el equipo no esta en buen estado hay que describir que tiene
     private void validarObservaciones(Condicion condicion, String observaciones) {
         if (condicion == null) throw ApiException.solicitudInvalida("Indica el estado del equipo");
         if (condicion != Condicion.BUENO && texto(observaciones).isEmpty())
