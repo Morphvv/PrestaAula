@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cl.duoc.prestaaula.data.model.TipoConStock
+import cl.duoc.prestaaula.ui.components.DialogoConfirmacion
 import cl.duoc.prestaaula.ui.components.EstadoVacio
 import cl.duoc.prestaaula.ui.components.IconoTipo
 import cl.duoc.prestaaula.viewmodel.AppViewModelProvider
@@ -61,18 +63,20 @@ fun StockScreen(
     var nuevoTipo by remember { mutableStateOf(false) }
     var movimiento by remember { mutableStateOf<Pair<TipoConStock, Accion>?>(null) }
     var aEliminar by remember { mutableStateOf<TipoConStock?>(null) }
+    var aEditar by remember { mutableStateOf<TipoConStock?>(null) }
+    var confirmacion by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Productos y stock") },
+                title = { Text("Equipos y stock") },
                 navigationIcon = {
                     IconButton(onClick = onVolver) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver") }
                 }
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { nuevoTipo = true }) { Icon(Icons.Filled.Add, contentDescription = "Agregar producto") }
+            FloatingActionButton(onClick = { nuevoTipo = true }) { Icon(Icons.Filled.Add, contentDescription = "Agregar tipo de equipo") }
         }
     ) { padding ->
         LazyColumn(
@@ -80,7 +84,7 @@ fun StockScreen(
             contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (tipos.isEmpty()) item { EstadoVacio("No hay productos registrados") }
+            if (tipos.isEmpty()) item { EstadoVacio("No hay equipos registrados") }
             items(tipos, key = { it.tipo.id }) { t ->
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -91,8 +95,9 @@ fun StockScreen(
                                 Text("${t.tipo.nombre} · ${t.tipo.prefijo}", style = MaterialTheme.typography.titleSmall)
                                 Text("${t.total} en inventario · ${t.disponibles} disponibles", style = MaterialTheme.typography.bodySmall)
                             }
+                            IconButton(onClick = { aEditar = t }) { Icon(Icons.Filled.Edit, contentDescription = "Editar tipo de equipo") }
                             if (t.total == 0) {
-                                IconButton(onClick = { aEliminar = t }) { Icon(Icons.Filled.Delete, contentDescription = "Eliminar producto") }
+                                IconButton(onClick = { aEliminar = t }) { Icon(Icons.Filled.Delete, contentDescription = "Eliminar tipo de equipo") }
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -106,23 +111,31 @@ fun StockScreen(
     }
 
     if (nuevoTipo) {
-        var nombre by remember { mutableStateOf("") }
-        var prefijo by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { nuevoTipo = false },
-            title = { Text("Nuevo producto") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(nombre, { nombre = it }, label = { Text("Nombre") }, singleLine = true)
-                    OutlinedTextField(
-                        prefijo, { prefijo = it.filter(Char::isLetter).take(4).uppercase() },
-                        label = { Text("Prefijo del código (ej: NB)") }, singleLine = true
-                    )
-                }
-            },
-            confirmButton = { Button(onClick = { vm.crearTipo(nombre, prefijo) { nuevoTipo = false } }) { Text("Agregar") } },
-            dismissButton = { TextButton(onClick = { nuevoTipo = false }) { Text("Cancelar") } }
-        )
+        FormularioTipo(titulo = "Nuevo tipo de equipo", textoBoton = "Agregar", onCerrar = { nuevoTipo = false }) { nombre, prefijo ->
+            vm.crearTipo(nombre, prefijo) {
+                nuevoTipo = false
+                confirmacion = "Equipo agregado" to "${nombre.trim()} se agregó al inventario."
+            }
+        }
+    }
+
+    aEditar?.let { t ->
+        FormularioTipo(
+            titulo = "Editar ${t.tipo.nombre}",
+            textoBoton = "Guardar",
+            nombreInicial = t.tipo.nombre,
+            prefijoInicial = t.tipo.prefijo,
+            onCerrar = { aEditar = null }
+        ) { nombre, prefijo ->
+            vm.actualizarTipo(t.tipo.id, nombre, prefijo) {
+                aEditar = null
+                confirmacion = "Cambios guardados" to "${nombre.trim()} fue actualizado."
+            }
+        }
+    }
+
+    confirmacion?.let { (titulo, mensaje) ->
+        DialogoConfirmacion(titulo, mensaje) { confirmacion = null }
     }
 
     movimiento?.let { (t, accion) ->
@@ -153,7 +166,10 @@ fun StockScreen(
             confirmButton = {
                 Button(onClick = {
                     val n = cantidad.toIntOrNull() ?: 0
-                    if (accion == Accion.AGREGAR) vm.agregarStock(t.tipo.nombre, n, marca, modelo, cerrar)
+                    if (accion == Accion.AGREGAR) vm.agregarStock(t.tipo.nombre, n, marca, modelo) {
+                        movimiento = null
+                        confirmacion = "Stock agregado" to "Se agregaron $n unidades de ${t.tipo.nombre}."
+                    }
                     else vm.quitarStock(t.tipo.nombre, n, cerrar)
                 }) { Text(if (accion == Accion.AGREGAR) "Agregar" else "Quitar") }
             },
@@ -165,9 +181,37 @@ fun StockScreen(
         AlertDialog(
             onDismissRequest = { aEliminar = null },
             title = { Text("¿Eliminar ${t.tipo.nombre}?") },
-            text = { Text("El producto dejará de aparecer en el inventario.") },
+            text = { Text("Este tipo de equipo dejará de aparecer en el inventario.") },
             confirmButton = { Button(onClick = { vm.eliminarTipo(t.tipo.id); aEliminar = null }) { Text("Eliminar") } },
             dismissButton = { TextButton(onClick = { aEliminar = null }) { Text("Cancelar") } }
         )
     }
+}
+
+@Composable
+private fun FormularioTipo(
+    titulo: String,
+    textoBoton: String,
+    onCerrar: () -> Unit,
+    nombreInicial: String = "",
+    prefijoInicial: String = "",
+    onConfirmar: (String, String) -> Unit
+) {
+    var nombre by remember { mutableStateOf(nombreInicial) }
+    var prefijo by remember { mutableStateOf(prefijoInicial) }
+    AlertDialog(
+        onDismissRequest = onCerrar,
+        title = { Text(titulo) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(nombre, { nombre = it }, label = { Text("Nombre del equipo") }, singleLine = true)
+                OutlinedTextField(
+                    prefijo, { prefijo = it.filter(Char::isLetter).take(4).uppercase() },
+                    label = { Text("Prefijo del código (ej: NB)") }, singleLine = true
+                )
+            }
+        },
+        confirmButton = { Button(onClick = { onConfirmar(nombre, prefijo) }) { Text(textoBoton) } },
+        dismissButton = { TextButton(onClick = onCerrar) { Text("Cancelar") } }
+    )
 }

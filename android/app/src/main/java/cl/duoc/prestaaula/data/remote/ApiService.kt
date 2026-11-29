@@ -30,6 +30,9 @@ interface ApiService {
     @POST("api/v1/usuarios")
     suspend fun crearDocente(@Body usuario: Usuario): Response<Usuario>
 
+    @PUT("api/v1/usuarios/{id}")
+    suspend fun actualizarDocente(@Path("id") id: Long, @Body usuario: Usuario): Response<Usuario>
+
     @DELETE("api/v1/usuarios/{id}")
     suspend fun eliminarDocente(@Path("id") id: Long): Response<Unit>
 
@@ -38,6 +41,9 @@ interface ApiService {
 
     @POST("api/v1/tipos")
     suspend fun crearTipo(@Body tipo: TipoEquipo): Response<TipoEquipo>
+
+    @PUT("api/v1/tipos/{id}")
+    suspend fun actualizarTipo(@Path("id") id: Long, @Body tipo: TipoEquipo): Response<TipoEquipo>
 
     @DELETE("api/v1/tipos/{id}")
     suspend fun eliminarTipo(@Path("id") id: Long): Response<Unit>

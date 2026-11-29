@@ -126,7 +126,7 @@ public class EquipoService {
 
     private TipoEquipo tipoDe(String nombre) {
         return tipoEquipoRepository.findByNombreIgnoreCase(texto(nombre))
-                .orElseThrow(() -> ApiException.noEncontrado("Producto no encontrado"));
+                .orElseThrow(() -> ApiException.noEncontrado("Tipo de equipo no encontrado"));
     }
 
     private int cantidadValida(Integer cantidad) {

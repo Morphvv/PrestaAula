@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cable
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Laptop
@@ -30,9 +31,13 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
@@ -274,4 +279,47 @@ fun DialogoCondicion(
         },
         dismissButton = { TextButton(onClick = onCerrar) { Text("Cancelar") } }
     )
+}
+
+@Composable
+fun DialogoConfirmacion(titulo: String, mensaje: String, onAceptar: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onAceptar,
+        icon = { Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        title = { Text(titulo, textAlign = TextAlign.Center) },
+        text = { Text(mensaje, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+        confirmButton = { Button(onClick = onAceptar) { Text("Aceptar") } }
+    )
+}
+
+@Composable
+fun <T> MenuDesplegable(
+    etiqueta: String,
+    valor: String,
+    opciones: List<T>,
+    textoOpcion: (T) -> String,
+    modifier: Modifier = Modifier,
+    onSeleccion: (T) -> Unit
+) {
+    var abierto by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded = abierto, onExpandedChange = { abierto = it }, modifier = modifier) {
+        OutlinedTextField(
+            value = valor,
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            label = { Text(etiqueta) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = abierto) },
+            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+        )
+        ExposedDropdownMenu(expanded = abierto, onDismissRequest = { abierto = false }) {
+            opciones.forEach { o ->
+                DropdownMenuItem(
+                    text = { Text(textoOpcion(o)) },
+                    onClick = { onSeleccion(o); abierto = false },
+                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                )
+            }
+        }
+    }
 }

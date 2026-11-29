@@ -2,7 +2,6 @@
 
 package cl.duoc.prestaaula.ui.screens
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +42,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -65,9 +63,11 @@ import cl.duoc.prestaaula.data.Fotos
 import cl.duoc.prestaaula.data.model.Equipo
 import cl.duoc.prestaaula.data.model.EstadoEquipo
 import cl.duoc.prestaaula.data.model.PrestamoDetalle
+import cl.duoc.prestaaula.ui.components.DialogoConfirmacion
 import cl.duoc.prestaaula.ui.components.EstadoVacio
 import cl.duoc.prestaaula.ui.components.Etiqueta
 import cl.duoc.prestaaula.ui.components.IconoTipo
+import cl.duoc.prestaaula.ui.components.MenuDesplegable
 import cl.duoc.prestaaula.ui.components.TituloSeccion
 import cl.duoc.prestaaula.ui.theme.ColoresEstado
 import cl.duoc.prestaaula.viewmodel.AppViewModelProvider
@@ -87,6 +87,8 @@ fun InventarioScreen(
     val busqueda by vm.busqueda.collectAsStateWithLifecycle()
     val filtro by vm.filtro.collectAsStateWithLifecycle()
     val resumen by vm.resumen.collectAsStateWithLifecycle()
+    val filtroTipo by vm.filtroTipo.collectAsStateWithLifecycle()
+    val categorias by vm.categorias.collectAsStateWithLifecycle()
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -99,7 +101,7 @@ fun InventarioScreen(
                     OutlinedButton(onClick = onAbrirStock, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Filled.Inventory, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Productos y stock")
+                        Text("Equipos y stock")
                     }
                 }
             }
@@ -114,15 +116,23 @@ fun InventarioScreen(
                 )
             }
             item {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = filtro == null, onClick = { vm.filtro.value = null }, label = { Text("Todos (${resumen.values.sum()})") })
-                    EstadoEquipo.entries.forEach { e ->
-                        FilterChip(
-                            selected = filtro == e,
-                            onClick = { vm.filtro.value = if (filtro == e) null else e },
-                            label = { Text("${e.etiqueta} (${resumen[e] ?: 0})") }
-                        )
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val estados = listOf<EstadoEquipo?>(null) + EstadoEquipo.entries
+                    MenuDesplegable(
+                        etiqueta = "Estado",
+                        valor = filtro?.let { "${it.etiqueta} (${resumen[it] ?: 0})" } ?: "Todos (${resumen.values.sum()})",
+                        opciones = estados,
+                        textoOpcion = { e -> e?.let { "${it.etiqueta} (${resumen[it] ?: 0})" } ?: "Todos (${resumen.values.sum()})" },
+                        modifier = Modifier.weight(1f)
+                    ) { vm.filtro.value = it }
+                    val tipos = listOf<String?>(null) + categorias.keys
+                    MenuDesplegable(
+                        etiqueta = "Categoría",
+                        valor = filtroTipo?.let { "$it (${categorias[it] ?: 0})" } ?: "Todas",
+                        opciones = tipos,
+                        textoOpcion = { t -> t?.let { "$it (${categorias[it] ?: 0})" } ?: "Todas" },
+                        modifier = Modifier.weight(1f)
+                    ) { vm.filtroTipo.value = it }
                 }
             }
             if (equipos.isEmpty()) item { EstadoVacio("No se encontraron equipos") }
@@ -315,6 +325,14 @@ fun EquipoFormScreen(
     onVolver: () -> Unit,
     vm: EquipoFormViewModel = viewModel(factory = AppViewModelProvider.Factory)
 ) {
+    var saliendo by remember { mutableStateOf(false) }
+    if (vm.guardado && !saliendo) {
+        DialogoConfirmacion(
+            titulo = if (vm.esNuevo) "Equipo agregado" else "Cambios guardados",
+            mensaje = if (vm.esNuevo) "${vm.codigo.trim()} se agregó al inventario." else "Los datos de ${vm.codigo.trim()} fueron actualizados.",
+            onAceptar = { saliendo = true; onVolver() }
+        )
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -339,13 +357,26 @@ fun EquipoFormScreen(
                 label = { Text("N° de identificación interno") }, placeholder = { Text("Ej: NB-09") },
                 singleLine = true, modifier = Modifier.fillMaxWidth()
             )
-            OutlinedTextField(
-                value = vm.tipo, onValueChange = { vm.tipo = it },
-                label = { Text("Tipo de equipo") }, singleLine = true, modifier = Modifier.fillMaxWidth()
-            )
             val tipos by vm.tipos.collectAsStateWithLifecycle()
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                tipos.forEach { t -> SuggestionChip(onClick = { vm.tipo = t }, label = { Text(t) }) }
+            val tipoActual = vm.tipo.takeIf { it.isNotBlank() && tipos.none { t -> t.equals(it, ignoreCase = true) } }
+            val opcionesTipo: List<String?> = tipos + listOfNotNull(tipoActual) + null
+            MenuDesplegable(
+                etiqueta = "Tipo de equipo",
+                valor = if (vm.otroTipo) "Otro" else vm.tipo.ifBlank { "Seleccionar…" },
+                opciones = opcionesTipo,
+                textoOpcion = { it ?: "Otro" },
+                modifier = Modifier.fillMaxWidth()
+            ) { elegido -> if (elegido == null) vm.elegirOtro() else vm.elegirTipo(elegido) }
+            if (vm.otroTipo) {
+                OutlinedTextField(
+                    value = vm.nuevoTipo, onValueChange = { vm.nuevoTipo = it },
+                    label = { Text("¿Qué tipo de equipo es?") }, placeholder = { Text("Ej: Impresora") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = vm.nuevoPrefijo, onValueChange = { vm.nuevoPrefijo = it.filter(Char::isLetter).take(4).uppercase() },
+                    label = { Text("Prefijo del código (ej: IM)") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
             }
             OutlinedTextField(
                 value = vm.marca, onValueChange = { vm.marca = it },
@@ -373,7 +404,7 @@ fun EquipoFormScreen(
                 label = { Text("Notas (accesorios, ubicación, etc.)") }, minLines = 3, modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(4.dp))
-            Button(onClick = { vm.guardar(onVolver) }, enabled = !vm.guardando, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            Button(onClick = { vm.guardar() }, enabled = !vm.guardando, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                 Text("Guardar")
             }
         }

@@ -18,16 +18,22 @@ import kotlinx.coroutines.launch
 class InventarioViewModel(repo: PrestaRepository) : BaseViewModel() {
     val busqueda = MutableStateFlow("")
     val filtro = MutableStateFlow<EstadoEquipo?>(null)
+    val filtroTipo = MutableStateFlow<String?>(null)
 
     private val todos = repo.observarEquipos()
 
-    val equipos = combine(todos, busqueda, filtro) { lista, q, f ->
+    val equipos = combine(todos, busqueda, filtro, filtroTipo) { lista, q, f, t ->
         val texto = q.trim()
         lista.filter { e ->
             (f == null || e.estado == f) &&
+                (t == null || e.tipo.equals(t, ignoreCase = true)) &&
                 (texto.isEmpty() || listOf(e.codigoInterno, e.tipo, e.marca, e.modelo).any { it.contains(texto, ignoreCase = true) })
         }
     }.estado(emptyList())
+
+    val categorias = todos.map { lista ->
+        lista.groupingBy { it.tipo }.eachCount().toSortedMap(String.CASE_INSENSITIVE_ORDER)
+    }.estado(sortedMapOf())
 
     val resumen = todos.map { lista -> lista.groupingBy { it.estado }.eachCount() }.estado(emptyMap())
 }
@@ -59,11 +65,16 @@ class EquipoFormViewModel(handle: SavedStateHandle, private val repo: PrestaRepo
 
     var codigo by mutableStateOf("")
     var tipo by mutableStateOf("")
+    var otroTipo by mutableStateOf(false)
+    var nuevoTipo by mutableStateOf("")
+    var nuevoPrefijo by mutableStateOf("")
     var marca by mutableStateOf("")
     var modelo by mutableStateOf("")
     var notas by mutableStateOf("")
     var estado by mutableStateOf(EstadoEquipo.DISPONIBLE)
     var guardando by mutableStateOf(false)
+        private set
+    var guardado by mutableStateOf(false)
         private set
 
     init {
@@ -75,18 +86,41 @@ class EquipoFormViewModel(handle: SavedStateHandle, private val repo: PrestaRepo
         }
     }
 
-    fun guardar(alTerminar: () -> Unit) {
+    fun elegirTipo(nombre: String) {
+        tipo = nombre
+        otroTipo = false
+    }
+
+    fun elegirOtro() {
+        otroTipo = true
+    }
+
+    fun guardar() {
         if (guardando) return
+        if (otroTipo && nuevoTipo.isBlank()) {
+            avisar("Indica qué tipo de equipo es")
+            return
+        }
         guardando = true
-        val equipo = Equipo(
-            id = if (esNuevo) 0L else id, codigoInterno = codigo, tipo = tipo,
-            marca = marca, modelo = modelo, estado = estado, notas = notas
-        )
         viewModelScope.launch {
-            repo.guardarEquipo(equipo)
+            val nombreTipo = if (otroTipo) nuevoTipo.trim() else tipo
+            val tipoListo = if (otroTipo && tipos.value.none { it.equals(nombreTipo, ignoreCase = true) }) {
+                repo.crearTipo(nombreTipo, nuevoPrefijo)
+            } else {
+                Result.success(Unit)
+            }
+            tipoListo
+                .mapCatching {
+                    repo.guardarEquipo(
+                        Equipo(
+                            id = if (esNuevo) 0L else id, codigoInterno = codigo, tipo = nombreTipo,
+                            marca = marca, modelo = modelo, estado = estado, notas = notas
+                        )
+                    ).getOrThrow()
+                }
                 .onSuccess {
-                    avisar(if (esNuevo) "Equipo agregado al inventario" else "Cambios guardados")
-                    alTerminar()
+                    if (otroTipo) elegirTipo(nombreTipo)
+                    guardado = true
                 }
                 .onFailure { avisar(it.message ?: "No se pudo guardar") }
             guardando = false
@@ -98,15 +132,19 @@ class StockViewModel(private val repo: PrestaRepository) : BaseViewModel() {
     val tipos = repo.observarTiposConStock().estado(emptyList())
 
     fun crearTipo(nombre: String, prefijo: String, alTerminar: () -> Unit) {
-        ejecutar("Producto agregado", { repo.crearTipo(nombre, prefijo) }) { alTerminar() }
+        ejecutar(null, { repo.crearTipo(nombre, prefijo) }) { alTerminar() }
+    }
+
+    fun actualizarTipo(id: Long, nombre: String, prefijo: String, alTerminar: () -> Unit) {
+        ejecutar(null, { repo.actualizarTipo(id, nombre, prefijo) }) { alTerminar() }
     }
 
     fun eliminarTipo(id: Long) {
-        ejecutar("Producto eliminado", { repo.eliminarTipo(id) })
+        ejecutar("Tipo de equipo eliminado", { repo.eliminarTipo(id) })
     }
 
     fun agregarStock(tipo: String, cantidad: Int, marca: String, modelo: String, alTerminar: () -> Unit) {
-        ejecutar("Se agregaron $cantidad unidades de $tipo", { repo.agregarStock(tipo, cantidad, marca, modelo) }) { alTerminar() }
+        ejecutar(null, { repo.agregarStock(tipo, cantidad, marca, modelo) }) { alTerminar() }
     }
 
     fun quitarStock(tipo: String, cantidad: Int, alTerminar: () -> Unit) {

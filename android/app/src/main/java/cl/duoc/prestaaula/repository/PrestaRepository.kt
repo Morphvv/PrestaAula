@@ -26,6 +26,10 @@ import cl.duoc.prestaaula.data.model.TipoEquipo
 import cl.duoc.prestaaula.data.model.Usuario
 import com.google.gson.Gson
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -51,6 +55,7 @@ class PrestaRepository(
     private val tipoDao = db.tipoEquipoDao()
 
     private val listo = CompletableDeferred<Unit>()
+    private val candado = Mutex()
 
     suspend fun inicializar() {
         try {
@@ -65,14 +70,18 @@ class PrestaRepository(
         }
     }
 
-    suspend fun sincronizar() {
-        val api = api ?: return
-        val usuarios = llamar { api.listarUsuarios() }.orEmpty()
-        val horarios = llamar { api.listarHorarios() }.orEmpty()
-        val tipos = llamar { api.listarTipos() }.orEmpty()
-        val equipos = llamar { api.listarEquipos() }.orEmpty()
-        val reservas = llamar { api.listarReservas() }.orEmpty()
-        val prestamos = llamar { api.listarPrestamos() }.orEmpty()
+    suspend fun sincronizar(): Unit = candado.withLock {
+        val api = api ?: return@withLock
+        val datos = coroutineScope {
+            val u = async { llamar { api.listarUsuarios() }.orEmpty() }
+            val h = async { llamar { api.listarHorarios() }.orEmpty() }
+            val t = async { llamar { api.listarTipos() }.orEmpty() }
+            val e = async { llamar { api.listarEquipos() }.orEmpty() }
+            val r = async { llamar { api.listarReservas() }.orEmpty() }
+            val p = async { llamar { api.listarPrestamos() }.orEmpty() }
+            Datos(u.await(), h.await(), t.await(), e.await(), r.await(), p.await())
+        }
+        val (usuarios, horarios, tipos, equipos, reservas, prestamos) = datos
         db.withTransaction {
             prestamoDao.borrarTodos()
             reservaDao.borrarTodas()
@@ -89,6 +98,15 @@ class PrestaRepository(
         }
     }
 
+    private data class Datos(
+        val usuarios: List<Usuario>,
+        val horarios: List<HorarioDocente>,
+        val tipos: List<TipoEquipo>,
+        val equipos: List<Equipo>,
+        val reservas: List<Reserva>,
+        val prestamos: List<Prestamo>
+    )
+
     private suspend fun <T> llamar(llamada: suspend () -> Response<T>): T? {
         val respuesta = try {
             llamada()
@@ -102,7 +120,7 @@ class PrestaRepository(
     private suspend fun <T> enviar(llamada: suspend (ApiService) -> Response<T>): T? {
         val api = checkNotNull(api)
         val resultado = llamar { llamada(api) }
-        sincronizar()
+        runCatching { sincronizar() }
         return resultado
     }
 
@@ -122,7 +140,7 @@ class PrestaRepository(
             }
             if (respuesta.code() == 401) return null
             if (!respuesta.isSuccessful) throw ReglaNegocio(mensajeError(respuesta))
-            sincronizar()
+            runCatching { sincronizar() }
             return respuesta.body()?.copy(pin = "")
         }
         return usuarioDao.login(correo.trim(), pin.trim())
@@ -146,6 +164,26 @@ class PrestaRepository(
             if (usuarioDao.existeCorreo(docente.correo))
                 throw ReglaNegocio("Ya existe un usuario con el correo ${docente.correo}")
             usuarioDao.insertar(docente)
+        }
+    }
+
+    suspend fun actualizarDocente(id: Long, nombre: String, correo: String, pin: String): Result<Unit> = runCatching {
+        val n = nombre.trim()
+        val c = correo.trim().lowercase()
+        val p = pin.trim()
+        if (n.isEmpty()) throw ReglaNegocio("Indica el nombre del docente")
+        if (!Regex("[^@\\s]+@[^@\\s]+\\.[^@\\s]+").matches(c)) throw ReglaNegocio("Ingresa un correo válido")
+        if (p.isNotEmpty() && !Regex("\\d{4,10}").matches(p)) throw ReglaNegocio("El PIN debe tener entre 4 y 10 dígitos")
+        if (api != null) {
+            enviar { it.actualizarDocente(id, Usuario(id = id, nombre = n, correo = c, pin = p, rol = Rol.DOCENTE)) }
+            return@runCatching
+        }
+        db.withTransaction {
+            val u = usuarioDao.porId(id) ?: throw ReglaNegocio("Docente no encontrado")
+            if (u.rol != Rol.DOCENTE) throw ReglaNegocio("Solo se pueden modificar docentes")
+            if (usuarioDao.existeCorreoDeOtro(c, id))
+                throw ReglaNegocio("Ya existe un usuario con el correo $c")
+            usuarioDao.actualizar(u.copy(nombre = n, correo = c, pin = p.ifEmpty { u.pin }))
         }
     }
 
@@ -231,16 +269,33 @@ class PrestaRepository(
 
     suspend fun crearTipo(nombre: String, prefijo: String): Result<Unit> = runCatching {
         val tipo = TipoEquipo(nombre = nombre.trim(), prefijo = prefijo.trim().uppercase())
-        if (tipo.nombre.isEmpty()) throw ReglaNegocio("Indica el nombre del producto")
+        if (tipo.nombre.isEmpty()) throw ReglaNegocio("Indica el nombre del tipo de equipo")
         if (!Regex("[A-Z]{2,4}").matches(tipo.prefijo)) throw ReglaNegocio("El prefijo debe tener de 2 a 4 letras")
         if (api != null) {
             enviar { it.crearTipo(tipo) }
             return@runCatching
         }
         db.withTransaction {
-            if (tipoDao.existeNombre(tipo.nombre)) throw ReglaNegocio("Ya existe el producto ${tipo.nombre}")
+            if (tipoDao.existeNombre(tipo.nombre)) throw ReglaNegocio("Ya existe el tipo de equipo ${tipo.nombre}")
             if (tipoDao.existePrefijo(tipo.prefijo)) throw ReglaNegocio("El prefijo ${tipo.prefijo} ya está en uso")
             tipoDao.insertar(tipo)
+        }
+    }
+
+    suspend fun actualizarTipo(id: Long, nombre: String, prefijo: String): Result<Unit> = runCatching {
+        val tipo = TipoEquipo(id = id, nombre = nombre.trim(), prefijo = prefijo.trim().uppercase())
+        if (tipo.nombre.isEmpty()) throw ReglaNegocio("Indica el nombre del tipo de equipo")
+        if (!Regex("[A-Z]{2,4}").matches(tipo.prefijo)) throw ReglaNegocio("El prefijo debe tener de 2 a 4 letras")
+        if (api != null) {
+            enviar { it.actualizarTipo(id, tipo) }
+            return@runCatching
+        }
+        db.withTransaction {
+            val anterior = tipoDao.porId(id) ?: throw ReglaNegocio("Tipo de equipo no encontrado")
+            if (tipoDao.existeNombreDeOtro(tipo.nombre, id)) throw ReglaNegocio("Ya existe el tipo de equipo ${tipo.nombre}")
+            if (tipoDao.existePrefijoDeOtro(tipo.prefijo, id)) throw ReglaNegocio("El prefijo ${tipo.prefijo} ya está en uso")
+            tipoDao.actualizar(tipo)
+            if (anterior.nombre != tipo.nombre) equipoDao.renombrarTipo(anterior.nombre, tipo.nombre)
         }
     }
 
@@ -250,7 +305,7 @@ class PrestaRepository(
             return@runCatching
         }
         db.withTransaction {
-            val tipo = tipoDao.porId(id) ?: throw ReglaNegocio("Producto no encontrado")
+            val tipo = tipoDao.porId(id) ?: throw ReglaNegocio("Tipo de equipo no encontrado")
             if (equipoDao.contarDeTipo(tipo.nombre) > 0)
                 throw ReglaNegocio("Aún hay equipos de ${tipo.nombre}. Quita su stock primero.")
             tipoDao.eliminar(id)
@@ -265,7 +320,7 @@ class PrestaRepository(
             return@runCatching
         }
         db.withTransaction {
-            val t = tipoDao.porNombre(tipo) ?: throw ReglaNegocio("Producto no encontrado")
+            val t = tipoDao.porNombre(tipo) ?: throw ReglaNegocio("Tipo de equipo no encontrado")
             val prefijo = "${t.prefijo}-"
             val ultimo = equipoDao.codigosConPrefijo(prefijo)
                 .mapNotNull { it.removePrefix(prefijo).toIntOrNull() }
@@ -288,7 +343,7 @@ class PrestaRepository(
             return@runCatching
         }
         db.withTransaction {
-            val t = tipoDao.porNombre(tipo) ?: throw ReglaNegocio("Producto no encontrado")
+            val t = tipoDao.porNombre(tipo) ?: throw ReglaNegocio("Tipo de equipo no encontrado")
             val disponibles = equipoDao.disponiblesDeTipo(t.nombre)
             if (disponibles.size < cantidad)
                 throw ReglaNegocio("Solo hay ${disponibles.size} unidades disponibles de ${t.nombre}")
@@ -420,7 +475,7 @@ class PrestaRepository(
             val errorFoto = foto?.let { archivo ->
                 runCatching { llamar { servidor.subirFotoDevolucion(prestamoId, parteFoto(archivo)) } }.exceptionOrNull()
             }
-            sincronizar()
+            runCatching { sincronizar() }
             if (errorFoto != null) throw ReglaNegocio("La devolución quedó registrada, pero no se pudo subir la foto")
             return@runCatching
         }

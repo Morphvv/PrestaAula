@@ -18,4 +18,8 @@ public interface TipoEquipoRepository extends JpaRepository<TipoEquipo, Long> {
     boolean existsByNombreIgnoreCase(String nombre);
 
     boolean existsByPrefijoIgnoreCase(String prefijo);
+
+    boolean existsByNombreIgnoreCaseAndIdNot(String nombre, Long id);
+
+    boolean existsByPrefijoIgnoreCaseAndIdNot(String prefijo, Long id);
 }

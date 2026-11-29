@@ -40,6 +40,12 @@ interface UsuarioDao {
     @Query("SELECT COUNT(*) > 0 FROM usuarios WHERE lower(correo) = lower(:correo)")
     suspend fun existeCorreo(correo: String): Boolean
 
+    @Query("SELECT COUNT(*) > 0 FROM usuarios WHERE lower(correo) = lower(:correo) AND id != :id")
+    suspend fun existeCorreoDeOtro(correo: String, id: Long): Boolean
+
+    @Update
+    suspend fun actualizar(usuario: Usuario)
+
     @Query("UPDATE usuarios SET activo = 0 WHERE id = :id")
     suspend fun desactivar(id: Long)
 
@@ -87,8 +93,17 @@ interface TipoEquipoDao {
     @Query("SELECT COUNT(*) > 0 FROM tipos_equipo WHERE upper(prefijo) = upper(:prefijo)")
     suspend fun existePrefijo(prefijo: String): Boolean
 
+    @Query("SELECT COUNT(*) > 0 FROM tipos_equipo WHERE lower(nombre) = lower(:nombre) AND id != :id")
+    suspend fun existeNombreDeOtro(nombre: String, id: Long): Boolean
+
+    @Query("SELECT COUNT(*) > 0 FROM tipos_equipo WHERE upper(prefijo) = upper(:prefijo) AND id != :id")
+    suspend fun existePrefijoDeOtro(prefijo: String, id: Long): Boolean
+
     @Insert
     suspend fun insertar(tipo: TipoEquipo): Long
+
+    @Update
+    suspend fun actualizar(tipo: TipoEquipo)
 
     @Query("DELETE FROM tipos_equipo WHERE id = :id")
     suspend fun eliminar(id: Long)
@@ -122,6 +137,9 @@ interface EquipoDao {
 
     @Query("DELETE FROM equipos WHERE id = :id")
     suspend fun eliminar(id: Long)
+
+    @Query("UPDATE equipos SET tipo = :nuevo WHERE lower(tipo) = lower(:anterior)")
+    suspend fun renombrarTipo(anterior: String, nuevo: String)
 
     @Query("SELECT COUNT(*) FROM equipos WHERE lower(tipo) = lower(:tipo)")
     suspend fun contarDeTipo(tipo: String): Int
