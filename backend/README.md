@@ -43,11 +43,15 @@ Las fotos de las devoluciones quedan en `uploads/devoluciones`.
 | Método | Ruta | Uso |
 |---|---|---|
 | POST | `/usuarios/login` | Iniciar sesión |
-| GET | `/usuarios` | Usuarios |
+| GET, POST | `/usuarios` | Listar y agregar personas (con su rol) |
+| PUT, DELETE | `/usuarios/{id}` | Editar y quitar una persona |
 | GET | `/horarios` | Horario de los docentes |
 | GET, POST | `/equipos` | Listar y agregar equipos |
 | GET, PUT, DELETE | `/equipos/{id}` | Ver, editar y eliminar un equipo |
 | PUT | `/equipos/{id}/estado?estado=` | Cambiar estado |
+| POST, DELETE | `/equipos/stock` | Agregar y quitar stock de un tipo |
+| GET, POST | `/tipos` | Listar y agregar tipos de equipo |
+| PUT, DELETE | `/tipos/{id}` | Editar y eliminar un tipo de equipo |
 | GET, POST | `/reservas` | Listar y reservar |
 | PUT | `/reservas/{id}/cancelar?docenteId=` | Cancelar reserva |
 | GET, POST | `/prestamos` | Listar y préstamo directo |

@@ -8,8 +8,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import cl.duoc.prestaaula.exception.ApiException;
+import cl.duoc.prestaaula.model.Equipo;
+import cl.duoc.prestaaula.model.EstadoEquipo;
 import cl.duoc.prestaaula.model.TipoEquipo;
 import cl.duoc.prestaaula.repository.EquipoRepository;
+import cl.duoc.prestaaula.repository.PrestamoRepository;
+import cl.duoc.prestaaula.repository.ReservaRepository;
 import cl.duoc.prestaaula.repository.TipoEquipoRepository;
 
 @Service
@@ -20,6 +24,12 @@ public class TipoEquipoService {
 
     @Autowired
     private EquipoRepository equipoRepository;
+
+    @Autowired
+    private ReservaRepository reservaRepository;
+
+    @Autowired
+    private PrestamoRepository prestamoRepository;
 
     public List<TipoEquipo> listarTipos() {
         return tipoEquipoRepository.findAllByOrderByNombreAsc();
@@ -62,8 +72,17 @@ public class TipoEquipoService {
     public void eliminarTipo(Long id) {
         TipoEquipo tipo = tipoEquipoRepository.findById(id)
                 .orElseThrow(() -> ApiException.noEncontrado("Tipo de equipo no encontrado"));
-        if (equipoRepository.existsByTipoIgnoreCase(tipo.getNombre()))
-            throw ApiException.conflicto("Aún hay equipos de " + tipo.getNombre() + ". Quita su stock primero.");
+        List<Equipo> equipos = equipoRepository.findByTipoIgnoreCase(tipo.getNombre());
+        if (equipos.stream().anyMatch(e -> e.getEstado() == EstadoEquipo.PRESTADO))
+            throw ApiException.conflicto("Hay equipos de " + tipo.getNombre() + " prestados. Registra primero la devolución.");
+        for (Equipo e : equipos) {
+            if (reservaRepository.existsByEquipoId(e.getId()) || prestamoRepository.existsByEquipoId(e.getId())) {
+                e.setEstado(EstadoEquipo.DE_BAJA);
+                equipoRepository.save(e);
+            } else {
+                equipoRepository.delete(e);
+            }
+        }
         tipoEquipoRepository.deleteById(id);
     }
 }

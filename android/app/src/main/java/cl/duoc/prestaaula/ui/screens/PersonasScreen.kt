@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -37,15 +38,20 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import cl.duoc.prestaaula.data.model.Rol
 import cl.duoc.prestaaula.data.model.Usuario
 import cl.duoc.prestaaula.ui.components.DialogoConfirmacion
 import cl.duoc.prestaaula.ui.components.EstadoVacio
+import cl.duoc.prestaaula.ui.components.MenuDesplegable
 import cl.duoc.prestaaula.viewmodel.AppViewModelProvider
-import cl.duoc.prestaaula.viewmodel.DocentesViewModel
+import cl.duoc.prestaaula.viewmodel.PersonasViewModel
 
 @Composable
-fun DocentesScreen(vm: DocentesViewModel = viewModel(factory = AppViewModelProvider.Factory)) {
-    val docentes by vm.docentes.collectAsStateWithLifecycle()
+fun PersonasScreen(vm: PersonasViewModel = viewModel(factory = AppViewModelProvider.Factory)) {
+    val personas by vm.personas.collectAsStateWithLifecycle()
+    val busqueda by vm.busqueda.collectAsStateWithLifecycle()
+    val filtroRol by vm.filtroRol.collectAsStateWithLifecycle()
+    val conteo by vm.conteo.collectAsStateWithLifecycle()
     var agregando by remember { mutableStateOf(false) }
     var aQuitar by remember { mutableStateOf<Usuario?>(null) }
     var aEditar by remember { mutableStateOf<Usuario?>(null) }
@@ -57,50 +63,74 @@ fun DocentesScreen(vm: DocentesViewModel = viewModel(factory = AppViewModelProvi
             contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (docentes.isEmpty()) item { EstadoVacio("No hay docentes registrados") }
-            items(docentes, key = { it.id }) { d ->
+            item {
+                OutlinedTextField(
+                    value = busqueda,
+                    onValueChange = { vm.busqueda.value = it },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    placeholder = { Text("Buscar por nombre o correo") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            item {
+                val roles = listOf<Rol?>(null) + Rol.entries
+                MenuDesplegable(
+                    etiqueta = "Categoría",
+                    valor = filtroRol?.let { "${it.etiqueta} (${conteo[it] ?: 0})" } ?: "Todas (${conteo.values.sum()})",
+                    opciones = roles,
+                    textoOpcion = { r -> r?.let { "${it.etiqueta} (${conteo[it] ?: 0})" } ?: "Todas (${conteo.values.sum()})" },
+                    modifier = Modifier.fillMaxWidth()
+                ) { vm.filtroRol.value = it }
+            }
+            if (personas.isEmpty()) item { EstadoVacio("No se encontraron personas") }
+            items(personas, key = { it.id }) { p ->
                 Card(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(d.nombre, style = MaterialTheme.typography.titleSmall)
-                            Text(d.correo, style = MaterialTheme.typography.bodySmall)
+                            Text(p.nombre, style = MaterialTheme.typography.titleSmall)
+                            Text(p.correo, style = MaterialTheme.typography.bodySmall)
+                            Text(p.rol.etiqueta, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }
-                        IconButton(onClick = { aEditar = d }) {
-                            Icon(Icons.Filled.Edit, contentDescription = "Editar docente")
+                        IconButton(onClick = { aEditar = p }) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Editar persona")
                         }
-                        IconButton(onClick = { aQuitar = d }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Quitar docente")
+                        if (!vm.esUsuarioActual(p.id)) {
+                            IconButton(onClick = { aQuitar = p }) {
+                                Icon(Icons.Filled.Delete, contentDescription = "Quitar persona")
+                            }
                         }
                     }
                 }
             }
         }
         FloatingActionButton(onClick = { agregando = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-            Icon(Icons.Filled.PersonAdd, contentDescription = "Agregar docente")
+            Icon(Icons.Filled.PersonAdd, contentDescription = "Agregar persona")
         }
     }
 
     if (agregando) {
-        FormularioDocente(
-            titulo = "Agregar docente",
+        FormularioPersona(
+            titulo = "Agregar persona",
             textoBoton = "Agregar",
             onCerrar = { agregando = false }
-        ) { nombre, correo, pin ->
-            vm.crear(nombre, correo, pin) {
+        ) { nombre, correo, pin, rol ->
+            vm.crear(nombre, correo, pin, rol) {
                 agregando = false
-                confirmacion = "Docente agregado" to "${nombre.trim()} fue registrado correctamente."
+                confirmacion = "Persona agregada" to "${nombre.trim()} fue registrado como ${rol.etiqueta}."
             }
         }
     }
 
-    aEditar?.let { d ->
-        FormularioDocente(
-            titulo = "Editar docente",
+    aEditar?.let { p ->
+        FormularioPersona(
+            titulo = "Editar persona",
             textoBoton = "Guardar",
-            inicial = d,
+            inicial = p,
+            puedeCambiarRol = !vm.esUsuarioActual(p.id),
             onCerrar = { aEditar = null }
-        ) { nombre, correo, pin ->
-            vm.actualizar(d.id, nombre, correo, pin) {
+        ) { nombre, correo, pin, rol ->
+            vm.actualizar(p.id, nombre, correo, pin, rol) {
                 aEditar = null
                 confirmacion = "Cambios guardados" to "Los datos de ${nombre.trim()} fueron actualizados."
             }
@@ -111,28 +141,30 @@ fun DocentesScreen(vm: DocentesViewModel = viewModel(factory = AppViewModelProvi
         DialogoConfirmacion(titulo, mensaje) { confirmacion = null }
     }
 
-    aQuitar?.let { d ->
+    aQuitar?.let { p ->
         AlertDialog(
             onDismissRequest = { aQuitar = null },
-            title = { Text("¿Quitar a ${d.nombre}?") },
-            text = { Text("Ya no podrá ingresar ni reservar. Su historial de préstamos se conserva.") },
-            confirmButton = { Button(onClick = { vm.eliminar(d.id); aQuitar = null }) { Text("Quitar") } },
+            title = { Text("¿Quitar a ${p.nombre}?") },
+            text = { Text("Ya no podrá ingresar a la aplicación. Su historial de préstamos se conserva.") },
+            confirmButton = { Button(onClick = { vm.eliminar(p.id); aQuitar = null }) { Text("Quitar") } },
             dismissButton = { TextButton(onClick = { aQuitar = null }) { Text("Cancelar") } }
         )
     }
 }
 
 @Composable
-private fun FormularioDocente(
+private fun FormularioPersona(
     titulo: String,
     textoBoton: String,
     onCerrar: () -> Unit,
     inicial: Usuario? = null,
-    onConfirmar: (String, String, String) -> Unit
+    puedeCambiarRol: Boolean = true,
+    onConfirmar: (String, String, String, Rol) -> Unit
 ) {
     var nombre by remember { mutableStateOf(inicial?.nombre.orEmpty()) }
     var correo by remember { mutableStateOf(inicial?.correo.orEmpty()) }
     var pin by remember { mutableStateOf("") }
+    var rol by remember { mutableStateOf(inicial?.rol ?: Rol.DOCENTE) }
     AlertDialog(
         onDismissRequest = onCerrar,
         title = { Text(titulo) },
@@ -143,6 +175,14 @@ private fun FormularioDocente(
                     correo, { correo = it }, label = { Text("Correo") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
                 )
+                if (puedeCambiarRol) {
+                    MenuDesplegable(
+                        etiqueta = "Rol",
+                        valor = rol.etiqueta,
+                        opciones = Rol.entries,
+                        textoOpcion = { it.etiqueta }
+                    ) { rol = it }
+                }
                 OutlinedTextField(
                     pin, { pin = it.filter(Char::isDigit).take(10) },
                     label = { Text(if (inicial == null) "PIN" else "Nuevo PIN (opcional)") },
@@ -155,7 +195,7 @@ private fun FormularioDocente(
                 )
             }
         },
-        confirmButton = { Button(onClick = { onConfirmar(nombre, correo, pin) }) { Text(textoBoton) } },
+        confirmButton = { Button(onClick = { onConfirmar(nombre, correo, pin, rol) }) { Text(textoBoton) } },
         dismissButton = { TextButton(onClick = onCerrar) { Text("Cancelar") } }
     )
 }

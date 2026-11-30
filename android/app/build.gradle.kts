@@ -3,6 +3,11 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+    jacoco
+}
+
+jacoco {
+    toolVersion = "0.8.12"
 }
 
 android {
@@ -20,9 +25,24 @@ android {
         buildConfigField("String", "API_URL", "\"\"")
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = file("../keystore/prestaaula.jks")
+            storePassword = "prestaaula2026"
+            keyAlias = "prestaaula"
+            keyPassword = "prestaaula2026"
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+    }
+
     buildTypes {
+        debug {
+            enableUnitTestCoverage = true
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -39,6 +59,9 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+    }
+    testCoverage {
+        jacocoVersion = "0.8.12"
     }
 }
 
@@ -73,4 +96,23 @@ dependencies {
     testImplementation(libs.mockk)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.mockwebserver)
+}
+
+tasks.register<JacocoReport>("coberturaPruebas") {
+    group = "verification"
+    dependsOn("testDebugUnitTest")
+    reports {
+        html.required.set(true)
+        xml.required.set(true)
+    }
+    classDirectories.setFrom(
+        fileTree(layout.buildDirectory.dir("tmp/kotlin-classes/debug")) {
+            include("**/viewmodel/**", "**/repository/**", "**/data/Fechas*", "**/data/Horario*", "**/data/Sesion*", "**/data/Avisos*")
+            exclude("**/AppViewModelProvider*", "**/BaseKt*")
+        }
+    )
+    sourceDirectories.setFrom(files("src/main/java"))
+    executionData.setFrom(
+        fileTree(layout.buildDirectory) { include("outputs/unit_test_code_coverage/debugUnitTest/*.exec") }
+    )
 }

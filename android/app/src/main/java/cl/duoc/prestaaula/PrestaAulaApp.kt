@@ -20,7 +20,7 @@ class PrestaAulaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         val api = if (BuildConfig.USAR_API) RetrofitInstance.api else null
-        repo = PrestaRepository(AppDatabase.obtener(this), api, File(filesDir, "fotos"))
+        repo = PrestaRepository(AppDatabase.obtener(this), api, File(filesDir, "fotos"), RetrofitInstance.externa)
         appScope.launch { repo.inicializar() }
     }
 }

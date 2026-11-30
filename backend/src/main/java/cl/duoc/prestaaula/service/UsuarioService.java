@@ -46,29 +46,30 @@ public class UsuarioService {
         String nombre = datos.getNombre() == null ? "" : datos.getNombre().trim();
         String correo = datos.getCorreo() == null ? "" : datos.getCorreo().trim().toLowerCase();
         String pin = datos.getPin() == null ? "" : datos.getPin().trim();
-        if (nombre.isEmpty()) throw ApiException.solicitudInvalida("Indica el nombre del docente");
+        Rol rol = datos.getRol() == null ? Rol.DOCENTE : datos.getRol();
+        if (nombre.isEmpty()) throw ApiException.solicitudInvalida("Indica el nombre de la persona");
         if (!correo.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) throw ApiException.solicitudInvalida("Ingresa un correo válido");
         if (!pin.matches("\\d{4,10}")) throw ApiException.solicitudInvalida("El PIN debe tener entre 4 y 10 dígitos");
         if (usuarioRepository.existsByCorreoIgnoreCase(correo))
             throw ApiException.conflicto("Ya existe un usuario con el correo " + correo);
-        return usuarioRepository.save(new Usuario(null, nombre, correo, pin, Rol.DOCENTE, true));
+        return usuarioRepository.save(new Usuario(null, nombre, correo, pin, rol, true));
     }
 
     @Transactional
     public Usuario actualizarDocente(Long id, Usuario datos) {
         Usuario docente = usuarioRepository.findById(id)
-                .orElseThrow(() -> ApiException.noEncontrado("Docente no encontrado"));
-        if (docente.getRol() != Rol.DOCENTE) throw ApiException.solicitudInvalida("Solo se pueden modificar docentes");
+                .orElseThrow(() -> ApiException.noEncontrado("Persona no encontrada"));
         String nombre = datos.getNombre() == null ? "" : datos.getNombre().trim();
         String correo = datos.getCorreo() == null ? "" : datos.getCorreo().trim().toLowerCase();
         String pin = datos.getPin() == null ? "" : datos.getPin().trim();
-        if (nombre.isEmpty()) throw ApiException.solicitudInvalida("Indica el nombre del docente");
+        if (nombre.isEmpty()) throw ApiException.solicitudInvalida("Indica el nombre de la persona");
         if (!correo.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) throw ApiException.solicitudInvalida("Ingresa un correo válido");
         if (!pin.isEmpty() && !pin.matches("\\d{4,10}")) throw ApiException.solicitudInvalida("El PIN debe tener entre 4 y 10 dígitos");
         if (usuarioRepository.existsByCorreoIgnoreCaseAndIdNot(correo, id))
             throw ApiException.conflicto("Ya existe un usuario con el correo " + correo);
         docente.setNombre(nombre);
         docente.setCorreo(correo);
+        if (datos.getRol() != null) docente.setRol(datos.getRol());
         if (!pin.isEmpty()) docente.setPin(pin);
         return usuarioRepository.save(docente);
     }
@@ -76,8 +77,12 @@ public class UsuarioService {
     @Transactional
     public void eliminarDocente(Long id) {
         Usuario docente = usuarioRepository.findById(id)
-                .orElseThrow(() -> ApiException.noEncontrado("Docente no encontrado"));
-        if (docente.getRol() != Rol.DOCENTE) throw ApiException.solicitudInvalida("Solo se pueden quitar docentes");
+                .orElseThrow(() -> ApiException.noEncontrado("Persona no encontrada"));
+        if (docente.getRol() != Rol.DOCENTE) {
+            docente.setActivo(false);
+            usuarioRepository.save(docente);
+            return;
+        }
         if (prestamoRepository.existsByDocenteIdAndDevolucionIsNull(id))
             throw ApiException.conflicto("El docente tiene un préstamo sin devolver");
         horarioRepository.deleteByDocenteId(id);

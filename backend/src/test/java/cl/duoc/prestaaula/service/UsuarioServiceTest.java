@@ -96,7 +96,7 @@ class UsuarioServiceTest {
     }
 
     @Test
-    void crearDocenteNormalizaYFuerzaRol() {
+    void crearUsuarioNormalizaYRespetaRol() {
         when(usuarioRepository.existsByCorreoIgnoreCase("nuevo@marcelapaz.cl")).thenReturn(false);
         when(usuarioRepository.save(any(Usuario.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -105,6 +105,16 @@ class UsuarioServiceTest {
 
         assertEquals("Ana Pérez", resultado.getNombre());
         assertEquals("nuevo@marcelapaz.cl", resultado.getCorreo());
+        assertEquals(Rol.ENCARGADO_CRA, resultado.getRol());
+    }
+
+    @Test
+    void crearUsuarioSinRolQuedaComoDocente() {
+        when(usuarioRepository.existsByCorreoIgnoreCase("ana@marcelapaz.cl")).thenReturn(false);
+        when(usuarioRepository.save(any(Usuario.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Usuario resultado = usuarioService.crearDocente(new Usuario(null, "Ana", "ana@marcelapaz.cl", "4321", null));
+
         assertEquals(Rol.DOCENTE, resultado.getRol());
     }
 
@@ -163,11 +173,13 @@ class UsuarioServiceTest {
     }
 
     @Test
-    void eliminarUsuarioQueNoEsDocente() {
+    void eliminarUsuarioQueNoEsDocenteLoDesactiva() {
         when(usuarioRepository.findById(1L)).thenReturn(Optional.of(usuario));
 
-        ApiException ex = assertThrows(ApiException.class, () -> usuarioService.eliminarDocente(1L));
+        usuarioService.eliminarDocente(1L);
 
-        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+        assertFalse(usuario.isActivo());
+        verify(usuarioRepository, times(1)).save(usuario);
+        verify(usuarioRepository, never()).delete(any(Usuario.class));
     }
 }

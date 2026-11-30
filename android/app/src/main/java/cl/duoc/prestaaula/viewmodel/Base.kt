@@ -44,7 +44,8 @@ object AppViewModelProvider {
         initializer { EquipoDetalleViewModel(createSavedStateHandle(), app().repo, app().sesion) }
         initializer { EquipoFormViewModel(createSavedStateHandle(), app().repo) }
         initializer { ReportesViewModel(app().repo) }
-        initializer { DocentesViewModel(app().repo) }
+        initializer { PersonasViewModel(app().repo, app().sesion) }
+        initializer { ApiExternaViewModel(app().repo, app().sesion) }
         initializer { StockViewModel(app().repo) }
     }
 }

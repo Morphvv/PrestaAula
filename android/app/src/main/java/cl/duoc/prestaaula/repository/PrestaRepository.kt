@@ -11,6 +11,9 @@ import cl.duoc.prestaaula.data.remote.EntregaRequest
 import cl.duoc.prestaaula.data.remote.ErrorApi
 import cl.duoc.prestaaula.data.remote.LoginRequest
 import cl.duoc.prestaaula.data.remote.PrestamoDirectoRequest
+import cl.duoc.prestaaula.data.remote.EquipoDto
+import cl.duoc.prestaaula.data.remote.EquiposApi
+import cl.duoc.prestaaula.data.remote.ProductoDto
 import cl.duoc.prestaaula.data.remote.ReservaRequest
 import cl.duoc.prestaaula.data.remote.StockRequest
 import cl.duoc.prestaaula.data.model.Condicion
@@ -25,6 +28,8 @@ import cl.duoc.prestaaula.data.model.TIPOS_BASE
 import cl.duoc.prestaaula.data.model.TipoEquipo
 import cl.duoc.prestaaula.data.model.Usuario
 import com.google.gson.Gson
+import com.google.gson.JsonParseException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -33,6 +38,7 @@ import kotlinx.coroutines.sync.withLock
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
+import retrofit2.HttpException
 import retrofit2.Response
 import java.io.File
 import java.io.IOException
@@ -45,7 +51,8 @@ class ReglaNegocio(mensaje: String) : Exception(mensaje)
 class PrestaRepository(
     private val db: AppDatabase,
     private val api: ApiService? = null,
-    private val carpetaFotos: File? = null
+    private val carpetaFotos: File? = null,
+    private val equiposApi: EquiposApi? = null
 ) {
 
     private val usuarioDao = db.usuarioDao()
@@ -148,12 +155,14 @@ class PrestaRepository(
 
     fun observarDocentes() = usuarioDao.observarDocentes()
 
+    fun observarPersonas() = usuarioDao.observarPersonas()
+
     suspend fun cursoSegunHorario(docenteId: Long, fecha: LocalDate, bloque: Int): String? =
         usuarioDao.horarioDelDia(docenteId, fecha.dayOfWeek.value).firstOrNull { it.bloque == bloque }?.curso
 
-    suspend fun crearDocente(nombre: String, correo: String, pin: String): Result<Unit> = runCatching {
-        val docente = Usuario(nombre = nombre.trim(), correo = correo.trim().lowercase(), pin = pin.trim(), rol = Rol.DOCENTE)
-        if (docente.nombre.isEmpty()) throw ReglaNegocio("Indica el nombre del docente")
+    suspend fun crearDocente(nombre: String, correo: String, pin: String, rol: Rol = Rol.DOCENTE): Result<Unit> = runCatching {
+        val docente = Usuario(nombre = nombre.trim(), correo = correo.trim().lowercase(), pin = pin.trim(), rol = rol)
+        if (docente.nombre.isEmpty()) throw ReglaNegocio("Indica el nombre de la persona")
         if (!Regex("[^@\\s]+@[^@\\s]+\\.[^@\\s]+").matches(docente.correo)) throw ReglaNegocio("Ingresa un correo válido")
         if (!Regex("\\d{4,10}").matches(docente.pin)) throw ReglaNegocio("El PIN debe tener entre 4 y 10 dígitos")
         if (api != null) {
@@ -167,23 +176,22 @@ class PrestaRepository(
         }
     }
 
-    suspend fun actualizarDocente(id: Long, nombre: String, correo: String, pin: String): Result<Unit> = runCatching {
+    suspend fun actualizarDocente(id: Long, nombre: String, correo: String, pin: String, rol: Rol): Result<Unit> = runCatching {
         val n = nombre.trim()
         val c = correo.trim().lowercase()
         val p = pin.trim()
-        if (n.isEmpty()) throw ReglaNegocio("Indica el nombre del docente")
+        if (n.isEmpty()) throw ReglaNegocio("Indica el nombre de la persona")
         if (!Regex("[^@\\s]+@[^@\\s]+\\.[^@\\s]+").matches(c)) throw ReglaNegocio("Ingresa un correo válido")
         if (p.isNotEmpty() && !Regex("\\d{4,10}").matches(p)) throw ReglaNegocio("El PIN debe tener entre 4 y 10 dígitos")
         if (api != null) {
-            enviar { it.actualizarDocente(id, Usuario(id = id, nombre = n, correo = c, pin = p, rol = Rol.DOCENTE)) }
+            enviar { it.actualizarDocente(id, Usuario(id = id, nombre = n, correo = c, pin = p, rol = rol)) }
             return@runCatching
         }
         db.withTransaction {
-            val u = usuarioDao.porId(id) ?: throw ReglaNegocio("Docente no encontrado")
-            if (u.rol != Rol.DOCENTE) throw ReglaNegocio("Solo se pueden modificar docentes")
+            val u = usuarioDao.porId(id) ?: throw ReglaNegocio("Persona no encontrada")
             if (usuarioDao.existeCorreoDeOtro(c, id))
                 throw ReglaNegocio("Ya existe un usuario con el correo $c")
-            usuarioDao.actualizar(u.copy(nombre = n, correo = c, pin = p.ifEmpty { u.pin }))
+            usuarioDao.actualizar(u.copy(nombre = n, correo = c, pin = p.ifEmpty { u.pin }, rol = rol))
         }
     }
 
@@ -193,8 +201,11 @@ class PrestaRepository(
             return@runCatching
         }
         db.withTransaction {
-            val u = usuarioDao.porId(id) ?: throw ReglaNegocio("Docente no encontrado")
-            if (u.rol != Rol.DOCENTE) throw ReglaNegocio("Solo se pueden quitar docentes")
+            val u = usuarioDao.porId(id) ?: throw ReglaNegocio("Persona no encontrada")
+            if (u.rol != Rol.DOCENTE) {
+                usuarioDao.desactivar(id)
+                return@withTransaction
+            }
             if (prestamoDao.contarActivosDeDocente(id) > 0) throw ReglaNegocio("El docente tiene un préstamo sin devolver")
             usuarioDao.borrarHorariosDe(id)
             if (reservaDao.contarDeDocente(id) > 0 || prestamoDao.contarDeDocente(id) > 0) {
@@ -306,8 +317,15 @@ class PrestaRepository(
         }
         db.withTransaction {
             val tipo = tipoDao.porId(id) ?: throw ReglaNegocio("Tipo de equipo no encontrado")
-            if (equipoDao.contarDeTipo(tipo.nombre) > 0)
-                throw ReglaNegocio("Aún hay equipos de ${tipo.nombre}. Quita su stock primero.")
+            val equipos = equipoDao.deTipo(tipo.nombre)
+            if (equipos.any { it.estado == EstadoEquipo.PRESTADO })
+                throw ReglaNegocio("Hay equipos de ${tipo.nombre} prestados. Registra primero la devolución.")
+            equipos.forEach { e ->
+                if (reservaDao.contarDeEquipo(e.id) > 0 || prestamoDao.contarDeEquipo(e.id) > 0)
+                    equipoDao.cambiarEstado(e.id, EstadoEquipo.DE_BAJA)
+                else
+                    equipoDao.eliminar(e.id)
+            }
             tipoDao.eliminar(id)
         }
     }
@@ -354,6 +372,39 @@ class PrestaRepository(
                     equipoDao.eliminar(e.id)
             }
         }
+    }
+
+    suspend fun equiposExternos(busqueda: String? = null, disponible: Boolean? = null): Result<List<EquipoDto>> =
+        consultarExterna { it.listarEquipos(busqueda?.trim()?.takeIf(String::isNotEmpty), disponible).equipos }
+
+    suspend fun equipoExterno(id: Int): Result<EquipoDto> = consultarExterna { it.obtenerEquipo(id) }
+
+    suspend fun productosExternos(busqueda: String? = null, categoria: String? = null): Result<List<ProductoDto>> =
+        consultarExterna { it.listarProductos(busqueda?.trim()?.takeIf(String::isNotEmpty), categoria).productos }
+
+    suspend fun importarProducto(producto: ProductoDto, tipo: String, cantidad: Int, marca: String): Result<Unit> =
+        agregarStock(tipo, cantidad, marca, producto.nombre)
+
+    private suspend fun <T> consultarExterna(llamada: suspend (EquiposApi) -> T): Result<T> {
+        val servicio = equiposApi ?: return Result.failure(ReglaNegocio("La API externa no está disponible"))
+        return try {
+            Result.success(llamada(servicio))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: HttpException) {
+            Result.failure(ReglaNegocio(mensajeHttp(e.code())))
+        } catch (e: IOException) {
+            Result.failure(ReglaNegocio("Sin conexión con la API externa. Revisa el internet."))
+        } catch (e: JsonParseException) {
+            Result.failure(ReglaNegocio("La API externa respondió con un formato inesperado"))
+        }
+    }
+
+    private fun mensajeHttp(codigo: Int) = when (codigo) {
+        400 -> "Consulta no válida (error 400)"
+        404 -> "No existe un equipo con ese ID (error 404)"
+        405 -> "La API externa es de solo lectura (error 405)"
+        else -> "La API externa respondió con error $codigo"
     }
 
     private fun validarCantidad(cantidad: Int) {

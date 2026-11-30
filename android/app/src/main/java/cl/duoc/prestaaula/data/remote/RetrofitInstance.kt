@@ -9,6 +9,8 @@ import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
 
 object RetrofitInstance {
+    const val URL_EXTERNA = "https://eduforal.com/api/practica/v1/"
+
     val url: String by lazy {
         BuildConfig.API_URL.ifBlank { if (esEmulador()) "http://10.0.2.2:9050/" else "http://localhost:9050/" }
     }
@@ -30,6 +32,15 @@ object RetrofitInstance {
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(ApiService::class.java)
+    }
+
+    val externa: EquiposApi by lazy {
+        Retrofit.Builder()
+            .baseUrl(URL_EXTERNA)
+            .client(cliente)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(EquiposApi::class.java)
     }
 
     private fun esEmulador(): Boolean =

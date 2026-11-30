@@ -44,6 +44,18 @@ En `app/build.gradle.kts`:
 | `USAR_API` | `true` | `false` para trabajar sin backend (datos locales con Room) |
 | `API_URL` | vacío | Vacío elige solo: `10.0.2.2:9050` en el emulador y `localhost:9050` en el celular por USB. Para un celular por wifi, poner la IP del PC, por ejemplo `http://192.168.1.10:9050/` |
 
+## API externa
+
+En **Inventario › API externa EduForal** la app consume con Retrofit la API de práctica
+`https://eduforal.com/api/practica/v1/` (solo lectura, sin clave):
+
+- **Equipos**: `GET equipos` con búsqueda `q` y filtro `disponible`, y `GET equipos/{id}` para consultar por ID.
+- **Productos**: `GET productos` con búsqueda `q` y filtro `categoria`. El Encargado CRA puede tocar
+  **Agregar al inventario**, elegir tipo, marca y cantidad, y las unidades quedan en el inventario.
+
+La pantalla muestra los estados cargando, vacío, datos y error, y distingue los errores HTTP (400, 404) de la falta de internet.
+Para ver el JSON en el navegador: `https://eduforal.com/api/practica/v1/equipos`.
+
 ## Cámara
 
 Al recibir una devolución, el Encargado CRA puede tomar una foto del equipo.
@@ -55,15 +67,27 @@ La app pide el permiso de cámara la primera vez. En el emulador, para usar la c
 Doble clic en `pruebas.bat`, o en una terminal:
 
 ```powershell
-.\gradlew testDebugUnitTest
+.\gradlew testDebugUnitTest coberturaPruebas
 ```
+
+El informe de cobertura (JaCoCo) queda en `app/build/reports/jacoco/coberturaPruebas/html/index.html`
+y mide la lógica: `viewmodel`, `repository` y las clases de `data` sin Android (`Fechas`, `Horario`, `Sesion`).
 
 También desde Android Studio: clic derecho sobre `app/src/test` › **Run Tests**. No necesitan el backend.
 Usan una fecha y hora fijas (miércoles 2 de diciembre de 2026, 10:00), así dan el mismo resultado en cualquier PC y a cualquier hora.
 
 - `ApiServiceTest`: cada endpoint con MockWebServer.
+- `EquiposApiTest`: la API externa EduForal con MockWebServer (filtros, ID, 404).
 - `PrestaRepositoryTest`: reglas, envío al backend y errores, con MockK.
 - `*ViewModelTest`: pantallas y mensajes al usuario.
+
+## APK firmado
+
+Doble clic en `generar-apk.bat`. Genera el APK de release firmado con `keystore/prestaaula.jks`
+y lo copia a `apk/PrestaAula.apk` (en la raíz del repositorio). Al final muestra los datos del certificado.
+
+También desde Android Studio: **Build › Generate Signed App Bundle / APK › APK**, elegir `keystore/prestaaula.jks`,
+alias `prestaaula`, contraseña `prestaaula2026`, variante `release`.
 
 ## Si algo falla
 
@@ -79,7 +103,7 @@ Usan una fecha y hora fijas (miércoles 2 de diciembre de 2026, 10:00), así dan
 
 - `data/model/`: entidades y enums
 - `data/local/`: Room (base de datos y DAO)
-- `data/remote/`: `ApiService`, `RetrofitInstance` y cuerpos de las solicitudes
+- `data/remote/`: `ApiService`, `EquiposApi` (API externa EduForal), `RetrofitInstance` y cuerpos de las solicitudes
 - `repository/`: acceso a los datos
 - `viewmodel/`: un ViewModel por pantalla
 - `ui/`: pantallas, componentes, navegación y tema

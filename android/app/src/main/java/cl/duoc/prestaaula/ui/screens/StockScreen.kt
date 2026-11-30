@@ -96,9 +96,7 @@ fun StockScreen(
                                 Text("${t.total} en inventario · ${t.disponibles} disponibles", style = MaterialTheme.typography.bodySmall)
                             }
                             IconButton(onClick = { aEditar = t }) { Icon(Icons.Filled.Edit, contentDescription = "Editar tipo de equipo") }
-                            if (t.total == 0) {
-                                IconButton(onClick = { aEliminar = t }) { Icon(Icons.Filled.Delete, contentDescription = "Eliminar tipo de equipo") }
-                            }
+                            IconButton(onClick = { aEliminar = t }) { Icon(Icons.Filled.Delete, contentDescription = "Eliminar tipo de equipo") }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { movimiento = t to Accion.AGREGAR }) { Text("+ Stock") }
@@ -181,7 +179,12 @@ fun StockScreen(
         AlertDialog(
             onDismissRequest = { aEliminar = null },
             title = { Text("¿Eliminar ${t.tipo.nombre}?") },
-            text = { Text("Este tipo de equipo dejará de aparecer en el inventario.") },
+            text = {
+                Text(
+                    if (t.total == 0) "Este tipo de equipo dejará de aparecer en el inventario."
+                    else "También se quitarán sus ${t.total} equipos. Los que tienen historial quedan dados de baja."
+                )
+            },
             confirmButton = { Button(onClick = { vm.eliminarTipo(t.tipo.id); aEliminar = null }) { Text("Eliminar") } },
             dismissButton = { TextButton(onClick = { aEliminar = null }) { Text("Cancelar") } }
         )

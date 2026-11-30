@@ -46,13 +46,13 @@ enum class Pestana(val titulo: String, val icono: ImageVector) {
     PRESTAMOS("Préstamos", Icons.Filled.SwapHoriz),
     INVENTARIO("Inventario", Icons.Filled.Inventory2),
     REPORTES("Reportes", Icons.Filled.Assessment),
-    DOCENTES("Docentes", Icons.Filled.Groups)
+    PERSONAS("Personas", Icons.Filled.Groups)
 }
 
 fun pestanasPara(rol: Rol): List<Pestana> = when (rol) {
     Rol.DOCENTE -> listOf(Pestana.DISPONIBILIDAD, Pestana.MIS_RESERVAS, Pestana.MIS_PRESTAMOS)
-    Rol.ENCARGADO_CRA -> listOf(Pestana.PRESTAMOS, Pestana.DISPONIBILIDAD, Pestana.INVENTARIO, Pestana.REPORTES, Pestana.DOCENTES)
-    Rol.JEFE_UTP, Rol.ADMINISTRACION -> listOf(Pestana.REPORTES, Pestana.INVENTARIO, Pestana.DISPONIBILIDAD, Pestana.DOCENTES)
+    Rol.ENCARGADO_CRA -> listOf(Pestana.PRESTAMOS, Pestana.DISPONIBILIDAD, Pestana.INVENTARIO, Pestana.REPORTES, Pestana.PERSONAS)
+    Rol.JEFE_UTP, Rol.ADMINISTRACION -> listOf(Pestana.REPORTES, Pestana.INVENTARIO, Pestana.DISPONIBILIDAD, Pestana.PERSONAS)
 }
 
 @Composable
@@ -62,6 +62,7 @@ fun MainScreen(
     onAbrirEquipo: (Long) -> Unit,
     onNuevoEquipo: () -> Unit,
     onAbrirStock: () -> Unit,
+    onAbrirApiExterna: () -> Unit,
     vm: MainViewModel = viewModel(factory = AppViewModelProvider.Factory)
 ) {
     val usuario by sesion.usuario.collectAsStateWithLifecycle()
@@ -118,10 +119,11 @@ fun MainScreen(
                     puedeEditar = u.rol == Rol.ENCARGADO_CRA,
                     onAbrirEquipo = onAbrirEquipo,
                     onNuevoEquipo = onNuevoEquipo,
-                    onAbrirStock = onAbrirStock
+                    onAbrirStock = onAbrirStock,
+                    onAbrirApiExterna = onAbrirApiExterna
                 )
                 Pestana.REPORTES -> ReportesScreen(onAbrirEquipo = onAbrirEquipo)
-                Pestana.DOCENTES -> DocentesScreen()
+                Pestana.PERSONAS -> PersonasScreen()
             }
         }
     }

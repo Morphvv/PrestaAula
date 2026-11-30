@@ -8,6 +8,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
@@ -18,8 +19,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 
 import cl.duoc.prestaaula.exception.ApiException;
+import cl.duoc.prestaaula.model.Equipo;
+import cl.duoc.prestaaula.model.EstadoEquipo;
 import cl.duoc.prestaaula.model.TipoEquipo;
 import cl.duoc.prestaaula.repository.EquipoRepository;
+import cl.duoc.prestaaula.repository.PrestamoRepository;
+import cl.duoc.prestaaula.repository.ReservaRepository;
 import cl.duoc.prestaaula.repository.TipoEquipoRepository;
 
 @ExtendWith(MockitoExtension.class)
@@ -30,6 +35,12 @@ class TipoEquipoServiceTest {
 
     @Mock
     private EquipoRepository equipoRepository;
+
+    @Mock
+    private ReservaRepository reservaRepository;
+
+    @Mock
+    private PrestamoRepository prestamoRepository;
 
     @InjectMocks
     private TipoEquipoService tipoEquipoService;
@@ -63,9 +74,10 @@ class TipoEquipoServiceTest {
     }
 
     @Test
-    void eliminarTipoConEquipos() {
+    void eliminarTipoConEquipoPrestado() {
         when(tipoEquipoRepository.findById(1L)).thenReturn(Optional.of(new TipoEquipo(1L, "Notebook", "NB")));
-        when(equipoRepository.existsByTipoIgnoreCase("Notebook")).thenReturn(true);
+        when(equipoRepository.findByTipoIgnoreCase("Notebook")).thenReturn(List.of(
+                new Equipo(1L, "NB-01", "Notebook", "Lenovo", "", EstadoEquipo.PRESTADO, "")));
 
         ApiException ex = assertThrows(ApiException.class, () -> tipoEquipoService.eliminarTipo(1L));
 
@@ -74,9 +86,26 @@ class TipoEquipoServiceTest {
     }
 
     @Test
+    void eliminarTipoConEquiposBorraOLosDaDeBaja() {
+        Equipo nuevo = new Equipo(1L, "NB-01", "Notebook", "Lenovo", "", EstadoEquipo.DISPONIBLE, "");
+        Equipo usado = new Equipo(2L, "NB-02", "Notebook", "Lenovo", "", EstadoEquipo.DISPONIBLE, "");
+        when(tipoEquipoRepository.findById(1L)).thenReturn(Optional.of(new TipoEquipo(1L, "Notebook", "NB")));
+        when(equipoRepository.findByTipoIgnoreCase("Notebook")).thenReturn(List.of(nuevo, usado));
+        when(prestamoRepository.existsByEquipoId(1L)).thenReturn(false);
+        when(prestamoRepository.existsByEquipoId(2L)).thenReturn(true);
+
+        tipoEquipoService.eliminarTipo(1L);
+
+        verify(equipoRepository, times(1)).delete(nuevo);
+        assertEquals(EstadoEquipo.DE_BAJA, usado.getEstado());
+        verify(equipoRepository, times(1)).save(usado);
+        verify(tipoEquipoRepository, times(1)).deleteById(1L);
+    }
+
+    @Test
     void eliminarTipoSinEquipos() {
         when(tipoEquipoRepository.findById(1L)).thenReturn(Optional.of(new TipoEquipo(1L, "Mouse", "MS")));
-        when(equipoRepository.existsByTipoIgnoreCase("Mouse")).thenReturn(false);
+        when(equipoRepository.findByTipoIgnoreCase("Mouse")).thenReturn(List.of());
 
         tipoEquipoService.eliminarTipo(1L);
 

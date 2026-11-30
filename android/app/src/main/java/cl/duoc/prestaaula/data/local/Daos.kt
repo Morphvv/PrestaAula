@@ -34,6 +34,9 @@ interface UsuarioDao {
     @Query("SELECT * FROM usuarios WHERE rol = 'DOCENTE' AND activo = 1 ORDER BY nombre")
     fun observarDocentes(): Flow<List<Usuario>>
 
+    @Query("SELECT * FROM usuarios WHERE activo = 1 ORDER BY nombre")
+    fun observarPersonas(): Flow<List<Usuario>>
+
     @Query("SELECT * FROM usuarios WHERE id = :id")
     suspend fun porId(id: Long): Usuario?
 
@@ -143,6 +146,9 @@ interface EquipoDao {
 
     @Query("SELECT COUNT(*) FROM equipos WHERE lower(tipo) = lower(:tipo)")
     suspend fun contarDeTipo(tipo: String): Int
+
+    @Query("SELECT * FROM equipos WHERE lower(tipo) = lower(:tipo)")
+    suspend fun deTipo(tipo: String): List<Equipo>
 
     @Query("SELECT codigoInterno FROM equipos WHERE codigoInterno LIKE :prefijo || '%'")
     suspend fun codigosConPrefijo(prefijo: String): List<String>

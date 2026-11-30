@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -81,6 +82,7 @@ fun InventarioScreen(
     onAbrirEquipo: (Long) -> Unit,
     onNuevoEquipo: () -> Unit,
     onAbrirStock: () -> Unit,
+    onAbrirApiExterna: () -> Unit,
     vm: InventarioViewModel = viewModel(factory = AppViewModelProvider.Factory)
 ) {
     val equipos by vm.equipos.collectAsStateWithLifecycle()
@@ -103,6 +105,13 @@ fun InventarioScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Equipos y stock")
                     }
+                }
+            }
+            item {
+                OutlinedButton(onClick = onAbrirApiExterna, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.Cloud, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("API externa EduForal")
                 }
             }
             item {

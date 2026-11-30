@@ -23,6 +23,8 @@ public interface EquipoRepository extends JpaRepository<Equipo, Long> {
 
     boolean existsByTipoIgnoreCase(String tipo);
 
+    List<Equipo> findByTipoIgnoreCase(String tipo);
+
     List<Equipo> findByCodigoInternoStartingWith(String prefijo);
 
     List<Equipo> findByTipoIgnoreCaseAndEstadoOrderByCodigoInternoDesc(String tipo, EstadoEquipo estado);

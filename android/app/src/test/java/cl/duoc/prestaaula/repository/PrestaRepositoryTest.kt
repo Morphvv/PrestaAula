@@ -13,12 +13,19 @@ import cl.duoc.prestaaula.data.local.TipoEquipoDao
 import cl.duoc.prestaaula.data.local.UsuarioDao
 import cl.duoc.prestaaula.data.model.Condicion
 import cl.duoc.prestaaula.data.model.EstadoEquipo
+import cl.duoc.prestaaula.data.model.EstadoReserva
+import cl.duoc.prestaaula.data.model.HorarioDocente
 import cl.duoc.prestaaula.data.model.Prestamo
 import cl.duoc.prestaaula.data.model.Reserva
 import cl.duoc.prestaaula.data.model.Rol
 import cl.duoc.prestaaula.data.model.TipoEquipo
 import cl.duoc.prestaaula.data.model.Usuario
 import cl.duoc.prestaaula.data.remote.ApiService
+import cl.duoc.prestaaula.data.remote.CatalogoDto
+import cl.duoc.prestaaula.data.remote.CatalogoProductosDto
+import cl.duoc.prestaaula.data.remote.EquipoDto
+import cl.duoc.prestaaula.data.remote.EquiposApi
+import cl.duoc.prestaaula.data.remote.ProductoDto
 import cl.duoc.prestaaula.AYER
 import cl.duoc.prestaaula.HOY
 import cl.duoc.prestaaula.MANANA
@@ -31,6 +38,7 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkAll
+import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -43,6 +51,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import retrofit2.HttpException
 import retrofit2.Response
 import java.io.IOException
 
@@ -61,6 +70,7 @@ class PrestaRepositoryTest {
     private val prestamoDao = mockk<PrestamoDao>(relaxed = true)
     private val tipoDao = mockk<TipoEquipoDao>(relaxed = true)
     private val api = mockk<ApiService>()
+    private val equiposApi = mockk<EquiposApi>()
 
     private lateinit var local: PrestaRepository
     private lateinit var remoto: PrestaRepository
@@ -75,7 +85,7 @@ class PrestaRepositoryTest {
         mockkStatic("androidx.room.RoomDatabaseKt")
         val bloque = slot<suspend () -> Any?>()
         coEvery { db.withTransaction(capture(bloque)) } coAnswers { bloque.captured.invoke() }
-        local = PrestaRepository(db, carpetaFotos = carpeta.newFolder("fotos"))
+        local = PrestaRepository(db, carpetaFotos = carpeta.newFolder("fotos"), equiposApi = equiposApi)
         remoto = PrestaRepository(db, api)
     }
 
@@ -359,6 +369,38 @@ class PrestaRepositoryTest {
     }
 
     @Test
+    fun crearPersonaConRolElegido() = runTest {
+        coEvery { usuarioDao.existeCorreo(any()) } returns false
+
+        val resultado = local.crearDocente("Pedro Soto", "psoto@marcelapaz.cl", "5678", Rol.JEFE_UTP)
+
+        assertTrue(resultado.isSuccess)
+        coVerify { usuarioDao.insertar(match { it.rol == Rol.JEFE_UTP && it.correo == "psoto@marcelapaz.cl" }) }
+    }
+
+    @Test
+    fun actualizarPersonaCambiaElRol() = runTest {
+        coEvery { usuarioDao.porId(2L) } returns crearUsuario()
+        coEvery { usuarioDao.existeCorreoDeOtro(any(), 2L) } returns false
+
+        val resultado = local.actualizarDocente(2L, "María Fuentes", "mfuentes@marcelapaz.cl", "", Rol.ENCARGADO_CRA)
+
+        assertTrue(resultado.isSuccess)
+        coVerify { usuarioDao.actualizar(match { it.rol == Rol.ENCARGADO_CRA }) }
+    }
+
+    @Test
+    fun eliminarPersonaQueNoEsDocenteLaDesactiva() = runTest {
+        coEvery { usuarioDao.porId(1L) } returns crearUsuario(id = 1L, rol = Rol.ENCARGADO_CRA)
+
+        val resultado = local.eliminarDocente(1L)
+
+        assertTrue(resultado.isSuccess)
+        coVerify { usuarioDao.desactivar(1L) }
+        coVerify(exactly = 0) { usuarioDao.eliminar(any()) }
+    }
+
+    @Test
     fun eliminarDocenteConPrestamoActivo() = runTest {
         coEvery { usuarioDao.porId(2L) } returns crearUsuario()
         coEvery { prestamoDao.contarActivosDeDocente(2L) } returns 1
@@ -406,14 +448,80 @@ class PrestaRepositoryTest {
     }
 
     @Test
-    fun eliminarTipoConEquipos() = runTest {
+    fun eliminarTipoConEquipoPrestado() = runTest {
         coEvery { tipoDao.porId(1L) } returns TipoEquipo(1L, "Notebook", "NB")
-        coEvery { equipoDao.contarDeTipo("Notebook") } returns 8
+        coEvery { equipoDao.deTipo("Notebook") } returns listOf(crearEquipo(estado = EstadoEquipo.PRESTADO))
 
         val resultado = local.eliminarTipo(1L)
 
-        assertEquals("Aún hay equipos de Notebook. Quita su stock primero.", resultado.exceptionOrNull()?.message)
+        assertEquals("Hay equipos de Notebook prestados. Registra primero la devolución.", resultado.exceptionOrNull()?.message)
         coVerify(exactly = 0) { tipoDao.eliminar(any()) }
+    }
+
+    @Test
+    fun eliminarTipoConEquiposLosQuitaYLoElimina() = runTest {
+        coEvery { tipoDao.porId(1L) } returns TipoEquipo(1L, "Notebook", "NB")
+        coEvery { equipoDao.deTipo("Notebook") } returns listOf(crearEquipo(id = 1L), crearEquipo(id = 2L, codigo = "NB-02"))
+        coEvery { prestamoDao.contarDeEquipo(2L) } returns 1
+
+        val resultado = local.eliminarTipo(1L)
+
+        assertTrue(resultado.isSuccess)
+        coVerify { equipoDao.eliminar(1L) }
+        coVerify { equipoDao.cambiarEstado(2L, EstadoEquipo.DE_BAJA) }
+        coVerify { tipoDao.eliminar(1L) }
+    }
+
+    @Test
+    fun equiposExternosDevuelveLaLista() = runTest {
+        val notebook = EquipoDto(1, "Notebook de aula", true, null)
+        coEvery { equiposApi.listarEquipos(null, true) } returns CatalogoDto(listOf(notebook))
+
+        val resultado = local.equiposExternos("  ", true)
+
+        assertEquals(listOf(notebook), resultado.getOrNull())
+    }
+
+    @Test
+    fun equipoExternoInexistenteDa404() = runTest {
+        coEvery { equiposApi.obtenerEquipo(999) } throws HttpException(
+            errorDelServidor<Any>(404, """{"error":{"codigo":"NO_ENCONTRADO","mensaje":"No existe"}}""")
+        )
+
+        val resultado = local.equipoExterno(999)
+
+        assertEquals("No existe un equipo con ese ID (error 404)", resultado.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun equiposExternosSinRed() = runTest {
+        coEvery { equiposApi.listarEquipos(any(), any()) } throws IOException("sin red")
+
+        val resultado = local.equiposExternos()
+
+        assertEquals("Sin conexión con la API externa. Revisa el internet.", resultado.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun productosExternosConCategoria() = runTest {
+        val mouse = ProductoDto(2, "Mouse Inalámbrico Pro", "Accesorios", 14990, "Mouse de demostración")
+        coEvery { equiposApi.listarProductos("mouse", "Accesorios") } returns CatalogoProductosDto(listOf(mouse))
+
+        val resultado = local.productosExternos(" mouse ", "Accesorios")
+
+        assertEquals(listOf(mouse), resultado.getOrNull())
+    }
+
+    @Test
+    fun importarProductoAgregaStockConElNombreComoModelo() = runTest {
+        coEvery { tipoDao.porNombre("Notebook") } returns TipoEquipo(1L, "Notebook", "NB")
+        coEvery { equipoDao.codigosConPrefijo("NB-") } returns emptyList()
+        val producto = ProductoDto(1, "Notebook Gamer X15", "Computadores", 899990, "Notebook de demostración")
+
+        val resultado = local.importarProducto(producto, "Notebook", 2, "Genérico")
+
+        assertTrue(resultado.isSuccess)
+        coVerify(exactly = 2) { equipoDao.insertar(match { it.marca == "Genérico" && it.modelo == "Notebook Gamer X15" }) }
     }
 
     @Test
@@ -426,5 +534,432 @@ class PrestaRepositoryTest {
         assertTrue(resultado.isSuccess)
         coVerify { api.agregarStock(match { it.tipo == "Notebook" && it.cantidad == 3 && it.marca == "Lenovo" }) }
         coVerify(exactly = 0) { equipoDao.insertar(any()) }
+    }
+
+    @Test
+    fun inicializarSinDatosCargaLosDatosDeDemo() = runTest {
+        coEvery { usuarioDao.contar() } returns 0
+
+        local.inicializar()
+
+        coVerify { tipoDao.insertarTodos(any()) }
+        coVerify(exactly = 6) { usuarioDao.insertar(any()) }
+        coVerify(exactly = 26) { equipoDao.insertar(any()) }
+        coVerify { reservaDao.marcarNoRetiradas(HOY.toString()) }
+    }
+
+    @Test
+    fun conBackendSincronizarGuardaUsuariosSinPin() = runTest {
+        servidorSinDatos()
+        coEvery { api.listarUsuarios() } returns Response.success(listOf(crearUsuario().copy(pin = "1111")))
+
+        remoto.sincronizar()
+
+        coVerify { usuarioDao.borrarTodos() }
+        coVerify { usuarioDao.insertarTodos(match { it.single().pin == "" }) }
+    }
+
+    @Test
+    fun cursoSegunHorarioDelDocente() = runTest {
+        coEvery { usuarioDao.horarioDelDia(2L, HOY.dayOfWeek.value) } returns listOf(
+            HorarioDocente(docenteId = 2L, diaSemana = HOY.dayOfWeek.value, bloque = 1, curso = "7° Básico A", asignatura = "Lenguaje")
+        )
+
+        assertEquals("7° Básico A", local.cursoSegunHorario(2L, HOY, 1))
+        assertNull(local.cursoSegunHorario(2L, HOY, 5))
+    }
+
+    @Test
+    fun consultasDeLecturaUsanLosDao() {
+        local.observarPersonas()
+        local.observarDocentes()
+        local.observarEquipos()
+        local.observarEquipo(1L)
+        local.observarTiposConStock()
+        local.observarReservasActivas(HOY)
+        local.observarReservasDocente(2L)
+        local.observarEntregasPendientes(HOY)
+        local.observarPrestamosActivos()
+        local.observarPrestamosDocente(2L)
+        local.observarHistorialEquipo(1L)
+        local.contarPrestamos(0L)
+        local.usoPorTipo(0L)
+        local.usoPorDocente(0L)
+        local.equiposConIncidencias(0L)
+        local.ultimasIncidencias(0L)
+
+        verify { usuarioDao.observarPersonas() }
+        verify { reservaDao.observarDeDocente(2L, HOY.minusDays(14).toString()) }
+        verify { reservaDao.observarPendientesDelDia(HOY.toString()) }
+        verify { prestamoDao.contarDesde(0L) }
+        verify { prestamoDao.observarIncidencias(0L) }
+    }
+
+    @Test
+    fun crearTipoConPrefijoInvalido() = runTest {
+        val resultado = local.crearTipo("Mouse", "M1")
+
+        assertEquals("El prefijo debe tener de 2 a 4 letras", resultado.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun crearTipoRepetido() = runTest {
+        coEvery { tipoDao.existeNombre("Notebook") } returns true
+
+        val resultado = local.crearTipo("Notebook", "nx")
+
+        assertEquals("Ya existe el tipo de equipo Notebook", resultado.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun crearTipoConPrefijoEnUso() = runTest {
+        coEvery { tipoDao.existePrefijo("NB") } returns true
+
+        val resultado = local.crearTipo("Netbook", "nb")
+
+        assertEquals("El prefijo NB ya está en uso", resultado.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun crearTipoNormalizaElPrefijo() = runTest {
+        val resultado = local.crearTipo(" Mouse ", "ms")
+
+        assertTrue(resultado.isSuccess)
+        coVerify { tipoDao.insertar(TipoEquipo(nombre = "Mouse", prefijo = "MS")) }
+    }
+
+    @Test
+    fun actualizarTipoRenombraSusEquipos() = runTest {
+        coEvery { tipoDao.porId(1L) } returns TipoEquipo(1L, "Notebook", "NB")
+
+        val resultado = local.actualizarTipo(1L, "Notebooks", "NB")
+
+        assertTrue(resultado.isSuccess)
+        coVerify { tipoDao.actualizar(TipoEquipo(1L, "Notebooks", "NB")) }
+        coVerify { equipoDao.renombrarTipo("Notebook", "Notebooks") }
+    }
+
+    @Test
+    fun actualizarTipoQueNoExiste() = runTest {
+        coEvery { tipoDao.porId(9L) } returns null
+
+        val resultado = local.actualizarTipo(9L, "Mouse", "MS")
+
+        assertEquals("Tipo de equipo no encontrado", resultado.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun eliminarTipoSinEquiposLoBorra() = runTest {
+        coEvery { tipoDao.porId(1L) } returns TipoEquipo(1L, "Mouse", "MS")
+        coEvery { equipoDao.deTipo("Mouse") } returns emptyList()
+
+        val resultado = local.eliminarTipo(1L)
+
+        assertTrue(resultado.isSuccess)
+        coVerify { tipoDao.eliminar(1L) }
+    }
+
+    @Test
+    fun guardarEquipoSinCodigo() = runTest {
+        val resultado = local.guardarEquipo(crearEquipo(id = 0L, codigo = " "))
+
+        assertEquals("Ingresa el número de identificación interno", resultado.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun guardarEquipoNuevoNormalizaElCodigo() = runTest {
+        coEvery { equipoDao.insertar(any()) } returns 9L
+
+        val resultado = local.guardarEquipo(crearEquipo(id = 0L, codigo = " nb-09 "))
+
+        assertEquals(9L, resultado.getOrNull())
+        coVerify { equipoDao.insertar(match { it.codigoInterno == "NB-09" }) }
+    }
+
+    @Test
+    fun guardarEquipoNuevoComoPrestadoNoSePermite() = runTest {
+        val resultado = local.guardarEquipo(crearEquipo(id = 0L, estado = EstadoEquipo.PRESTADO))
+
+        assertEquals("El estado «Prestado» se asigna automáticamente al registrar un préstamo.", resultado.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun guardarEquipoConPrestamoActivo() = runTest {
+        coEvery { prestamoDao.activoDeEquipo(1L) } returns crearPrestamo()
+
+        val resultado = local.guardarEquipo(crearEquipo(estado = EstadoEquipo.MANTENCION))
+
+        assertEquals("El equipo tiene un préstamo activo. Registra primero la devolución.", resultado.exceptionOrNull()?.message)
+        coVerify(exactly = 0) { equipoDao.actualizar(any()) }
+    }
+
+    @Test
+    fun guardarEquipoExistenteLoActualiza() = runTest {
+        coEvery { prestamoDao.activoDeEquipo(1L) } returns null
+
+        val resultado = local.guardarEquipo(crearEquipo(estado = EstadoEquipo.MANTENCION))
+
+        assertEquals(1L, resultado.getOrNull())
+        coVerify { equipoDao.actualizar(match { it.estado == EstadoEquipo.MANTENCION }) }
+    }
+
+    @Test
+    fun conBackendGuardarEquipoUsaLaApi() = runTest {
+        servidorSinDatos()
+        coEvery { api.crearEquipo(any()) } returns Response.success(crearEquipo(id = 7L))
+
+        val resultado = remoto.guardarEquipo(crearEquipo(id = 0L))
+
+        assertEquals(7L, resultado.getOrNull())
+        coVerify(exactly = 0) { equipoDao.insertar(any()) }
+    }
+
+    @Test
+    fun cambiarEstadoConPrestamoActivo() = runTest {
+        coEvery { prestamoDao.activoDeEquipo(1L) } returns crearPrestamo()
+
+        val resultado = local.cambiarEstadoEquipo(1L, EstadoEquipo.MANTENCION)
+
+        assertEquals("El equipo tiene un préstamo activo. Registra primero la devolución.", resultado.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun cambiarEstadoSinPrestamo() = runTest {
+        coEvery { prestamoDao.activoDeEquipo(1L) } returns null
+
+        val resultado = local.cambiarEstadoEquipo(1L, EstadoEquipo.MANTENCION)
+
+        assertTrue(resultado.isSuccess)
+        coVerify { equipoDao.cambiarEstado(1L, EstadoEquipo.MANTENCION) }
+    }
+
+    @Test
+    fun eliminarEquipoSinHistorial() = runTest {
+        val resultado = local.eliminarEquipo(1L)
+
+        assertTrue(resultado.isSuccess)
+        coVerify { equipoDao.eliminar(1L) }
+    }
+
+    @Test
+    fun cancelarReservaDeOtroDocente() = runTest {
+        coEvery { reservaDao.porId(5L) } returns crearReserva(docenteId = 3L)
+
+        val resultado = local.cancelarReserva(5L, 2L)
+
+        assertEquals("Solo puedes cancelar tus propias reservas", resultado.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun cancelarReservaYaRetirada() = runTest {
+        coEvery { reservaDao.porId(5L) } returns crearReserva(estado = EstadoReserva.RETIRADA)
+
+        val resultado = local.cancelarReserva(5L, 2L)
+
+        assertEquals("Solo se pueden cancelar reservas pendientes", resultado.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun cancelarReservaPendiente() = runTest {
+        coEvery { reservaDao.porId(5L) } returns crearReserva()
+
+        val resultado = local.cancelarReserva(5L, 2L)
+
+        assertTrue(resultado.isSuccess)
+        coVerify { reservaDao.cambiarEstado(5L, EstadoReserva.CANCELADA) }
+    }
+
+    @Test
+    fun conBackendCancelarReservaUsaLaApi() = runTest {
+        servidorSinDatos()
+        coEvery { api.cancelarReserva(5L, 2L) } returns Response.success(crearReserva(estado = EstadoReserva.CANCELADA))
+
+        val resultado = remoto.cancelarReserva(5L, 2L)
+
+        assertTrue(resultado.isSuccess)
+        coVerify(exactly = 0) { reservaDao.cambiarEstado(any(), any()) }
+    }
+
+    @Test
+    fun entregarReservaRegistraElPrestamo() = runTest {
+        coEvery { reservaDao.porId(5L) } returns crearReserva(fecha = HOY)
+        coEvery { equipoDao.porId(1L) } returns crearEquipo()
+
+        val resultado = local.entregarReserva(5L, Condicion.BUENO, "", 1L)
+
+        assertTrue(resultado.isSuccess)
+        coVerify { prestamoDao.insertar(match { it.reservaId == 5L && it.entregadoPorId == 1L }) }
+        coVerify { equipoDao.cambiarEstado(1L, EstadoEquipo.PRESTADO) }
+        coVerify { reservaDao.cambiarEstado(5L, EstadoReserva.RETIRADA) }
+    }
+
+    @Test
+    fun entregarReservaYaProcesada() = runTest {
+        coEvery { reservaDao.porId(5L) } returns crearReserva(estado = EstadoReserva.RETIRADA)
+
+        val resultado = local.entregarReserva(5L, Condicion.BUENO, "", 1L)
+
+        assertEquals("Esta reserva ya fue procesada", resultado.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun prestamoDirectoSinCurso() = runTest {
+        val resultado = local.prestamoDirecto(1L, 2L, " ", 4, Condicion.BUENO, "", 1L)
+
+        assertEquals("Indica el curso", resultado.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun prestamoDirectoConReservaEnEseHorario() = runTest {
+        coEvery { equipoDao.porId(1L) } returns crearEquipo()
+        coEvery { reservaDao.contarChoques(1L, HOY.toString(), any(), any()) } returns 1
+
+        val resultado = local.prestamoDirecto(1L, 2L, "7° Básico A", 4, Condicion.BUENO, "", 1L)
+
+        assertTrue(resultado.exceptionOrNull()?.message!!.startsWith("NB-01 tiene una reserva en ese horario"))
+    }
+
+    @Test
+    fun prestamoDirectoRegistraReservaYPrestamo() = runTest {
+        coEvery { equipoDao.porId(1L) } returns crearEquipo()
+        coEvery { reservaDao.insertar(any()) } returns 30L
+
+        val resultado = local.prestamoDirecto(1L, 2L, "7° Básico A", 4, Condicion.BUENO, "", 1L)
+
+        assertTrue(resultado.isSuccess)
+        coVerify { reservaDao.insertar(match { it.estado == EstadoReserva.RETIRADA && it.fecha == HOY.toString() }) }
+        coVerify { prestamoDao.insertar(match { it.reservaId == 30L }) }
+    }
+
+    @Test
+    fun prestamoDirectoDeEquipoPrestado() = runTest {
+        coEvery { equipoDao.porId(1L) } returns crearEquipo(estado = EstadoEquipo.PRESTADO)
+
+        val resultado = local.prestamoDirecto(1L, 2L, "7° Básico A", 4, Condicion.BUENO, "", 1L)
+
+        assertEquals("NB-01 aún no ha sido devuelto del préstamo anterior", resultado.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun prestamoDirectoDeEquipoEnMantencion() = runTest {
+        coEvery { equipoDao.porId(1L) } returns crearEquipo(estado = EstadoEquipo.MANTENCION)
+
+        val resultado = local.prestamoDirecto(1L, 2L, "7° Básico A", 4, Condicion.BUENO, "", 1L)
+
+        assertEquals("NB-01 no se puede prestar: en mantención", resultado.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun conBackendPrestamoDirectoUsaLaApi() = runTest {
+        servidorSinDatos()
+        coEvery { api.prestamoDirecto(any()) } returns Response.success(crearPrestamo())
+
+        val resultado = remoto.prestamoDirecto(1L, 2L, " 7° Básico A ", 4, Condicion.BUENO, "", 1L)
+
+        assertTrue(resultado.isSuccess)
+        coVerify { api.prestamoDirecto(match { it.curso == "7° Básico A" && it.hastaBloque == 4 }) }
+    }
+
+    @Test
+    fun confirmarRetiroPropio() = runTest {
+        coEvery { prestamoDao.porId(20L) } returns crearPrestamo()
+
+        val resultado = local.confirmarRetiro(20L, 2L)
+
+        assertTrue(resultado.isSuccess)
+        coVerify { prestamoDao.actualizar(match { it.retiroConfirmado }) }
+    }
+
+    @Test
+    fun confirmarRetiroDeOtroDocente() = runTest {
+        coEvery { prestamoDao.porId(20L) } returns crearPrestamo()
+
+        val resultado = local.confirmarRetiro(20L, 9L)
+
+        assertEquals("Este préstamo no está a tu nombre", resultado.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun avisarDevolucionDePrestamoCerrado() = runTest {
+        coEvery { prestamoDao.porId(20L) } returns crearPrestamo(devolucion = 5_000L)
+
+        val resultado = local.avisarDevolucion(20L, 2L)
+
+        assertEquals("Este préstamo ya fue cerrado", resultado.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun avisarDevolucionGuardaElAviso() = runTest {
+        coEvery { prestamoDao.porId(20L) } returns crearPrestamo()
+
+        val resultado = local.avisarDevolucion(20L, 2L)
+
+        assertTrue(resultado.isSuccess)
+        coVerify { prestamoDao.actualizar(match { it.devolucionAvisada != null && it.retiroConfirmado }) }
+    }
+
+    @Test
+    fun conBackendConfirmarYAvisarUsanLaApi() = runTest {
+        servidorSinDatos()
+        coEvery { api.confirmarRetiro(20L, 2L) } returns Response.success(crearPrestamo())
+        coEvery { api.avisarDevolucion(20L, 2L) } returns Response.success(crearPrestamo())
+
+        assertTrue(remoto.confirmarRetiro(20L, 2L).isSuccess)
+        assertTrue(remoto.avisarDevolucion(20L, 2L).isSuccess)
+        coVerify(exactly = 0) { prestamoDao.actualizar(any()) }
+    }
+
+    @Test
+    fun conBackendTiposYStockUsanLaApi() = runTest {
+        servidorSinDatos()
+        coEvery { api.crearTipo(any()) } returns Response.success(TipoEquipo(9L, "Mouse", "MS"))
+        coEvery { api.actualizarTipo(9L, any()) } returns Response.success(TipoEquipo(9L, "Mouse", "MO"))
+        coEvery { api.eliminarTipo(9L) } returns Response.success(Unit)
+        coEvery { api.quitarStock("Notebook", 2) } returns Response.success(Unit)
+        coEvery { api.cambiarEstadoEquipo(1L, EstadoEquipo.MANTENCION) } returns Response.success(crearEquipo())
+
+        assertTrue(remoto.crearTipo("Mouse", "ms").isSuccess)
+        assertTrue(remoto.actualizarTipo(9L, "Mouse", "mo").isSuccess)
+        assertTrue(remoto.eliminarTipo(9L).isSuccess)
+        assertTrue(remoto.quitarStock("Notebook", 2).isSuccess)
+        assertTrue(remoto.cambiarEstadoEquipo(1L, EstadoEquipo.MANTENCION).isSuccess)
+        coVerify(exactly = 0) { tipoDao.insertar(any()) }
+    }
+
+    @Test
+    fun conBackendPersonasUsanLaApi() = runTest {
+        servidorSinDatos()
+        coEvery { api.crearDocente(any()) } returns Response.success(crearUsuario())
+        coEvery { api.actualizarDocente(2L, any()) } returns Response.success(crearUsuario())
+        coEvery { api.eliminarDocente(2L) } returns Response.success(Unit)
+
+        assertTrue(remoto.crearDocente("Ana", "ana@marcelapaz.cl", "4321", Rol.JEFE_UTP).isSuccess)
+        assertTrue(remoto.actualizarDocente(2L, "Ana", "ana@marcelapaz.cl", "", Rol.DOCENTE).isSuccess)
+        assertTrue(remoto.eliminarDocente(2L).isSuccess)
+        coVerify { api.crearDocente(match { it.rol == Rol.JEFE_UTP }) }
+    }
+
+    @Test
+    fun equipoExternoExistente() = runTest {
+        val proyector = EquipoDto(2, "Proyector", false, "Sala B-201")
+        coEvery { equiposApi.obtenerEquipo(2) } returns proyector
+
+        assertEquals(proyector, local.equipoExterno(2).getOrNull())
+    }
+
+    @Test
+    fun equiposExternosConErrorDelServidor() = runTest {
+        coEvery { equiposApi.listarEquipos(any(), any()) } throws HttpException(errorDelServidor<Any>(400, "{}"))
+
+        val resultado = local.equiposExternos("x")
+
+        assertEquals("Consulta no válida (error 400)", resultado.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun apiExternaNoConfigurada() = runTest {
+        val resultado = remoto.equiposExternos()
+
+        assertEquals("La API externa no está disponible", resultado.exceptionOrNull()?.message)
     }
 }

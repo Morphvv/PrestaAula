@@ -8,6 +8,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import cl.duoc.prestaaula.PrestaAulaApp
+import cl.duoc.prestaaula.ui.screens.ApiExternaScreen
 import cl.duoc.prestaaula.ui.screens.EquipoDetalleScreen
 import cl.duoc.prestaaula.ui.screens.EquipoFormScreen
 import cl.duoc.prestaaula.ui.screens.LoginScreen
@@ -20,6 +21,7 @@ object Rutas {
     const val EQUIPO = "equipo/{id}"
     const val EQUIPO_FORM = "equipo_form?id={id}"
     const val STOCK = "stock"
+    const val API_EXTERNA = "api_externa"
     fun equipo(id: Long) = "equipo/$id"
     fun equipoForm(id: Long? = null) = if (id == null) "equipo_form" else "equipo_form?id=$id"
 }
@@ -44,11 +46,15 @@ fun AppNavHost() {
                 },
                 onAbrirEquipo = { nav.navigate(Rutas.equipo(it)) },
                 onNuevoEquipo = { nav.navigate(Rutas.equipoForm()) },
-                onAbrirStock = { nav.navigate(Rutas.STOCK) }
+                onAbrirStock = { nav.navigate(Rutas.STOCK) },
+                onAbrirApiExterna = { nav.navigate(Rutas.API_EXTERNA) }
             )
         }
         composable(Rutas.STOCK) {
             StockScreen(onVolver = { nav.popBackStack() })
+        }
+        composable(Rutas.API_EXTERNA) {
+            ApiExternaScreen(onVolver = { nav.popBackStack() })
         }
         composable(Rutas.EQUIPO, arguments = listOf(navArgument("id") { type = NavType.LongType })) {
             EquipoDetalleScreen(
